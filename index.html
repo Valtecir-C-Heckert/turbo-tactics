@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Turbo Tactics — Autochess de Carros</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d14'/%3E%3Cpolygon points='16,4 27,10 27,22 16,28 5,22 5,10' fill='none' stroke='%2300e5ff' stroke-width='2.5'/%3E%3Crect x='11' y='12' width='10' height='8' rx='2' fill='%23ff9500'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Turbo Tactics: jogo de autochess estilo TFT com carros em arena hexagonal 2D."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- TOP HUD -->
+      <header class="top-bar">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <h1>TURBO TACTICS</h1>
+        </div>
+
+        <div class="hud-center">
+          <div class="stat-pill round-pill" id="hud-round">RODADA 1 / 10</div>
+          <div class="hp-pill" title="Vida do Piloto">
+            <span class="hp-label">HP</span>
+            <div class="hp-track">
+              <div class="hp-fill" id="hud-hp-bar" style="width: 100%"></div>
+            </div>
+            <span class="hp-val" id="hud-hp-val">100</span>
+          </div>
+          <div class="stat-pill gold-pill" id="hud-gold" title="Ouro (+1 de juros a cada 10g, máx +5)">
+            <span class="coin-icon">●</span>
+            <span id="hud-gold-val">10</span>
+            <span class="interest-hint" id="hud-interest">+1 juros</span>
+          </div>
+          <div class="stat-pill streak-pill" id="hud-streak">Sequência: 0</div>
+        </div>
+
+        <div class="hud-actions">
+          <button class="btn-primary" id="btn-combat" title="Atalho: Espaço">
+            ▶ INICIAR COMBATE
+          </button>
+          <button class="btn-ghost hidden" id="btn-speed" title="Velocidade do Combate">
+            ⚡ 1x
+          </button>
+          <button class="btn-icon" id="btn-mute" title="Alternar Som">🔊</button>
+          <button class="btn-icon" id="btn-help" title="Como Jogar">?</button>
+          <button class="btn-icon" id="btn-restart" title="Reiniciar Partida">↻</button>
+        </div>
+      </header>
+
+      <!-- MAIN ARENA LAYOUT -->
+      <main class="main-grid">
+        <!-- LEFT: SYNERGIES -->
+        <aside class="panel synergies-panel">
+          <div class="panel-header">
+            <span>SINERGIAS</span>
+            <span class="panel-sub" id="synergy-board-count">1 / 3</span>
+          </div>
+          <div class="synergies-list" id="synergies-list"></div>
+        </aside>
+
+        <!-- CENTER: HEX ARENA + BENCH -->
+        <section class="arena-column">
+          <div class="canvas-wrap" id="canvas-wrap">
+            <canvas id="arena-canvas"></canvas>
+            <div class="sell-dropzone hidden" id="sell-dropzone">
+              SOLTE AQUI PARA VENDER
+            </div>
+          </div>
+
+          <!-- PIT LANE BENCH -->
+          <div class="bench-bar">
+            <div class="bench-label">BOX (BANCO)</div>
+            <div class="bench-slots" id="bench-slots"></div>
+          </div>
+        </section>
+
+        <!-- RIGHT: INSPECTOR / DAMAGE METER -->
+        <aside class="panel inspector-panel" id="inspector-panel">
+          <div class="panel-header">
+            <span id="inspector-title">DETALHES DO CARRO</span>
+          </div>
+          <div class="inspector-body" id="inspector-body"></div>
+        </aside>
+      </main>
+
+      <!-- BOTTOM TFT SHOP DOCK -->
+      <footer class="shop-dock">
+        <div class="shop-controls">
+          <div class="level-box">
+            <div class="level-row">
+              <span class="level-title" id="shop-level">Nível 3</span>
+              <span class="xp-text" id="shop-xp">0 / 4 XP</span>
+            </div>
+            <div class="xp-track">
+              <div class="xp-fill" id="shop-xp-bar" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="shop-btn-row">
+            <button class="btn-ctrl btn-xp" id="btn-buy-xp" title="Comprar 4 XP (Atalho: F)">
+              <span>+4 XP</span>
+              <span class="btn-cost">4g</span>
+            </button>
+            <button class="btn-ctrl btn-reroll" id="btn-reroll" title="Atalho: D">
+              <span>ATUALIZAR</span>
+              <span class="btn-cost">2g</span>
+            </button>
+            <button class="btn-lock" id="btn-lock" title="Travar loja para a próxima rodada">
+              🔓
+            </button>
+          </div>
+
+          <div class="odds-strip" id="shop-odds"></div>
+        </div>
+
+        <div class="shop-cards" id="shop-cards"></div>
+      </footer>
+    </div>
+
+    <!-- HELP MODAL -->
+    <div class="modal-backdrop hidden" id="help-modal">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2>Como Jogar — Turbo Tactics</h2>
+          <button class="btn-icon" id="btn-close-help">✕</button>
+        </div>
+        <div class="modal-body">
+          <ul>
+            <li><strong>Compre carros</strong> na loja inferior usando ouro e <strong>arraste-os</strong> (ou dê duplo-clique) do Box para os hexágonos azuis da arena.</li>
+            <li><strong>Combine 3 iguais:</strong> 3 carros 1★ viram automaticamente um carro <strong>★★</strong> muito mais forte! 3 carros ★★ viram um monstro <strong>★★★</strong>.</li>
+            <li><strong>Monte Sinergias:</strong> combine carros da mesma <em>Montadora</em> (JDM Drift, Muscle V8, Cyber Neon, Off-Road) e <em>Função</em> (Tanque, Sniper, Nitro, Demolidor).</li>
+            <li><strong>Economia TFT:</strong> guarde ouro para ganhar <strong>+1 de juros</strong> a cada 10g (até +5g/rodada). Suba de nível para colocar mais carros na arena e liberar carros Tier 3 e 4.</li>
+            <li><strong>Atalhos:</strong> <kbd>D</kbd> Atualizar loja • <kbd>F</kbd> Comprar XP • <kbd>Espaço</kbd> Iniciar Combate • <kbd>E</kbd> Vender carro selecionado.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ENDGAME MODAL -->
+    <div class="modal-backdrop hidden" id="endgame-modal">
+      <div class="modal-card endgame-card">
+        <h2 id="endgame-title">VITÓRIA!</h2>
+        <p id="endgame-subtitle"></p>
+        <button class="btn-primary" id="btn-play-again">JOGAR NOVAMENTE</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
