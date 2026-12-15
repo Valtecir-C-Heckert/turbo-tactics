@@ -1,32 +1,39 @@
-# Turbo Tactics
+# Turbo Tactics (Godot 4.3+)
 
-Um jogo de **Autochess estilo TFT (Teamfight Tactics)** com carros em uma arena hexagonal 2D neon, feito em **TypeScript + Vite + HTML5 Canvas**.
+Jogo de **Autochess estilo TFT** com **carros icônicos** em uma **pista de corrida 2D** com Pit Lane (Box), feito em **Godot 4.3+ (GDScript)**.
 
-## Funcionalidades
+## O que mudou nesta versão Godot
 
-- **16 carros únicos** divididos em 4 tiers de custo (`1g` a `4g`), com 6 chassis distintos desenhados proceduralmente em top-down 2D (`coupe`, `muscle`, `truck`, `f1`, `buggy`, `cyber`).
-- **8 sinergias TFT** (4 Montadoras + 4 Funções):
-  - **Montadoras:** JDM Drift, Muscle V8, Cyber Neon, Off-Road
-  - **Funções:** Tanque, Sniper, Nitro, Demolidor
-- **Upgrade automático 3 iguais:** 3 carros `★` viram `★★`; 3 carros `★★` viram `★★★`.
-- **Economia completa:** ouro por rodada, juros (+1g a cada 10g, até +5g), sequência de vitórias/derrotas, compra de XP, reroll e trava de loja.
-- **Combate em tempo real:** movimentação suave com marcas de pneu, projéteis, 10 tipos de habilidades (Turbo, Escudo, Pulso EMP, Drift 360°, Feixe de Plasma, Mísseis Teleguiados, Impacto Sísmico, etc.), velocidade `1x/2x`, Medidor de Dano ao vivo e áudio sintetizado via Web Audio API.
+- **Pista de Corrida de verdade:** grid horizontal com asfalto, zebras vermelhas e brancas, barreiras de pneus, caixas de largada estilo F1, linha de chegada quadriculada e **Pit Lane (8 Boxes + área de venda)** logo abaixo do muro.
+- **UI 100% limpa sem nada tampando a pista:** barra superior fina de telemetria (com feed de status integrado), colunas laterais fora da pista (Sinergias à esquerda, Telemetria / Medidor de Dano à direita) e loja TFT no rodapé.
+- **12 carros icônicos com silhuetas únicas e poderes táticos de pista + combate:**
+  - **Kombi Oficina** — *Pit-Stop Relâmpago* (zona de cura + recarga de Nitro no asfalto)
+  - **Fusca Baja** — *Rampa de Salto* (pula por cima da linha de frente direto na backline inimiga!)
+  - **Opala SS 6Cil** — *Poça de Óleo* (derrama óleo que reduz velocidade em 45% + dano contínuo)
+  - **Lancer Evo** — *Cortina de Cascalho* (rajada de pedras em cone)
+  - **Guincho Pesado** — *Gancho de Reboque* (puxa o inimigo mais distante da pista com corrente + stun!)
+  - **Supra MK4 Drift** — *Rastro em Chamas* (drift deixando poça de fogo queimando a pista)
+  - **Camaro Dragster** — *Rajada de Escapamento* (jato flamejante perfurante por toda a raia)
+  - **DeLorean 88** — *Dobra 88 MPH* (Pulso EMP paralisante em área)
+  - **Skyline R34** — *Cortina Bi-Turbo* (nuvem de fumaça acelerando aliados + dano)
+  - **Interceptor V12** — *Bateria de Mísseis* (3 mísseis teleguiados explosivos)
+  - **F1 Monoposto** — *Asa DRS Supersônica* (ativa DRS + rajada dupla perfurante)
+  - **Bugatti Hyper** — *Hyper-Vácuo* (escudo de carbono + puxa inimigos pro centro + onda de choque)
 
-## Como rodar localmente
+## Como abrir e jogar no Godot
 
-```bash
-git clone https://github.com/Valtecir-C-Heckert/turbo-tactics.git
-cd turbo-tactics
-npm install
-npm run dev
-```
-
-Abra o endereço exibido pelo Vite no navegador (geralmente `http://localhost:5173`).
+1. Clone ou atualize o repositório no seu PC:
+   ```bash
+   git clone https://github.com/Valtecir-C-Heckert/turbo-tactics.git
+   ```
+   *(Se já clonou antes, rode `git pull` dentro da pasta)*
+2. Abra o **Godot 4.3 ou superior** (`4.3`, `4.4+`).
+3. Clique em **Importar**, selecione o arquivo `project.godot` dentro da pasta `turbo-tactics` e aperte **F5** para jogar!
 
 ## Atalhos
 
 - `D` — Atualizar loja (`2g`)
-- `F` — Comprar XP (`4g`)
-- `Espaço` — Iniciar combate
+- `F` — Comprar `+4 XP` (`4g`)
+- `Espaço` — Iniciar Largada (Combate)
 - `E` — Vender carro selecionado
-- **Duplo-clique** em um carro — Move rapidamente entre o Box e a Arena
+- **Arrastar** ou **Duplo-clique** — Move carros entre o Box (Pit Lane) e o Grid de Largada
