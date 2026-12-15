@@ -65,7 +65,7 @@ func _add_cyl(parent: Node3D, radius: float, height: float, pos: Vector3, mat: S
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
 	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_ON
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	parent.add_child(mi)
 	return mi
 
