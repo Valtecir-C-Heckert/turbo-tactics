@@ -35,6 +35,13 @@ var endgame_overlay: PanelContainer
 var endgame_title: Label
 var endgame_desc: Label
 
+var hover_tooltip: PanelContainer
+var tt_name: Label
+var tt_traits: Label
+var tt_stats: Label
+var tt_ability_name: Label
+var tt_ability_desc: Label
+
 var _damage_refresh_acc: float = 0.0
 
 
@@ -247,6 +254,7 @@ func _build_ui() -> void:
 		engine.selected_uid = uid
 		_refresh_inspector()
 	)
+	arena.unit_hovered.connect(_on_unit_hovered)
 	arena.unit_moved_to_grid.connect(func(uid: String, c: int, r: int): engine.move_unit_to_grid(uid, c, r))
 	arena.unit_moved_to_bench.connect(func(uid: String, idx: int): engine.move_unit_to_bench(uid, idx))
 	arena.unit_quick_toggled.connect(func(uid: String): engine.quick_toggle_unit(uid))
@@ -372,6 +380,56 @@ func _build_ui() -> void:
 		engine.reset()
 	)
 	eg_col.add_child(btn_again)
+
+	# Tooltip flutuante ao passar o mouse sobre qualquer carro (pista, box ou loja!)
+	hover_tooltip = PanelContainer.new()
+	hover_tooltip.visible = false
+	hover_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hover_tooltip.z_index = 100
+	hover_tooltip.custom_minimum_size = Vector2(260, 0)
+	hover_tooltip.add_theme_stylebox_override("panel", _make_panel_style(Color("#0b1220", 0.96), Color("#38bdf8"), 10))
+	add_child(hover_tooltip)
+
+	var tt_vb := VBoxContainer.new()
+	tt_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_vb.add_theme_constant_override("separation", 4)
+	hover_tooltip.add_child(tt_vb)
+
+	tt_name = Label.new()
+	tt_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_name.add_theme_font_size_override("font_size", 14)
+	tt_name.add_theme_color_override("font_color", Color("#f8fafc"))
+	tt_vb.add_child(tt_name)
+
+	tt_traits = Label.new()
+	tt_traits.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_traits.add_theme_font_size_override("font_size", 11)
+	tt_traits.add_theme_color_override("font_color", Color("#94a3b8"))
+	tt_vb.add_child(tt_traits)
+
+	tt_stats = Label.new()
+	tt_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_stats.add_theme_font_size_override("font_size", 11)
+	tt_stats.add_theme_color_override("font_color", Color("#cbd5e1"))
+	tt_vb.add_child(tt_stats)
+
+	var sep := HSeparator.new()
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_vb.add_child(sep)
+
+	tt_ability_name = Label.new()
+	tt_ability_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_ability_name.add_theme_font_size_override("font_size", 12)
+	tt_ability_name.add_theme_color_override("font_color", Color("#38bdf8"))
+	tt_vb.add_child(tt_ability_name)
+
+	tt_ability_desc = Label.new()
+	tt_ability_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_ability_desc.autowrap_mode = TextServer.AUTOWRAP_WORD
+	tt_ability_desc.custom_minimum_size = Vector2(240, 0)
+	tt_ability_desc.add_theme_font_size_override("font_size", 11)
+	tt_ability_desc.add_theme_color_override("font_color", Color("#e2e8f0"))
+	tt_vb.add_child(tt_ability_desc)
 
 
 # ================= ATUALIZAÇÃO DA UI =================
@@ -615,7 +673,17 @@ func _refresh_shop() -> void:
 		btn.flat = true
 		btn.set_anchors_preset(Control.PRESET_FULL_RECT)
 		var slot_idx := i
-		btn.pressed.connect(func(): engine.buy_from_shop(slot_idx))
+		btn.pressed.connect(func():
+			_hide_tooltip()
+			engine.buy_from_shop(slot_idx)
+		)
+		var bp_copy: Dictionary = bp
+		var card_ref: Control = card
+		btn.mouse_entered.connect(func():
+			var anchor_pos: Vector2 = card_ref.global_position + Vector2(card_ref.size.x * 0.5 - 130.0, -160.0)
+			_show_tooltip(bp_copy, 1, bp_copy["hp"], bp_copy["atk"], bp_copy["atk_speed"], bp_copy["range"], bp_copy["max_mana"], anchor_pos)
+		)
+		btn.mouse_exited.connect(_hide_tooltip)
 		card.add_child(btn)
 
 		var vb := VBoxContainer.new()
@@ -643,8 +711,8 @@ func _refresh_shop() -> void:
 		var prev := CarPreview.new()
 		prev.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		prev.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		prev.custom_minimum_size = Vector2(0, 44)
-		prev.set_car(bp, 1, 0.95)
+		prev.custom_minimum_size = Vector2(0, 52)
+		prev.set_car(bp, 1, 1.0)
 		vb.add_child(prev)
 
 		var bot := HBoxContainer.new()
@@ -673,3 +741,57 @@ func _refresh_shop() -> void:
 			par.add_theme_font_size_override("font_size", 10)
 			par.add_theme_color_override("font_color", Color("#38bdf8"))
 			bot.add_child(par)
+
+
+# ================= HOVER TOOLTIP DE HABILIDADES =================
+
+func _on_unit_hovered(u: Variant, global_pos: Vector2) -> void:
+	if u == null:
+		_hide_tooltip()
+		return
+	var bp: Dictionary = engine.blueprints[u["blueprint_id"]]
+	_show_tooltip(
+		bp,
+		u["star"],
+		u["max_hp"],
+		u["atk"],
+		u["atk_speed"],
+		u["range"],
+		u["max_mana"],
+		global_pos + Vector2(18, -110)
+	)
+
+
+func _show_tooltip(
+	bp: Dictionary,
+	star: int,
+	hp_val: float,
+	atk_val: float,
+	as_val: float,
+	rng_val: int,
+	mana_val: float,
+	screen_pos: Vector2
+) -> void:
+	var origin: Dictionary = engine.traits[bp["origin"]]
+	var role: Dictionary = engine.traits[bp["role"]]
+
+	tt_name.text = "%s  %s  (%dg)" % [bp["name"], "★".repeat(star), bp["cost"]]
+	tt_traits.text = "%s %s   •   %s %s" % [origin["icon"], origin["name"], role["icon"], role["name"]]
+	tt_stats.text = "HP: %d  |  ATK: %d  |  Vel: %.2f  |  Alc: %d  |  Nitro: %d" % [
+		int(hp_val), int(atk_val), as_val, rng_val, int(mana_val)
+	]
+	tt_ability_name.text = "⚡ " + bp["ability_name"]
+	tt_ability_desc.text = bp["ability_desc"]
+
+	hover_tooltip.visible = true
+	hover_tooltip.reset_size()
+	var vp_rect: Vector2 = get_viewport_rect().size
+	var tt_sz: Vector2 = hover_tooltip.get_combined_minimum_size()
+	var px: float = clampf(screen_pos.x, 12.0, maxf(12.0, vp_rect.x - tt_sz.x - 12.0))
+	var py: float = clampf(screen_pos.y, 52.0, maxf(52.0, vp_rect.y - tt_sz.y - 12.0))
+	hover_tooltip.position = Vector2(px, py)
+
+
+func _hide_tooltip() -> void:
+	if hover_tooltip != null:
+		hover_tooltip.visible = false

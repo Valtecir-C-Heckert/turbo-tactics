@@ -1,13 +1,11 @@
 class_name GameData
 extends RefCounted
 
-# Grid da pista horizontal:
-# Colunas 0..3 = Grid de Largada do Jogador (esquerda)
-# Colunas 4..7 = Grid Adversário (direita)
-# Linhas 0..3 = 4 raias da pista
-const GRID_COLS: int = 8
-const GRID_ROWS: int = 4
-const PLAYER_MAX_COL: int = 3
+# Grid hexagonal estilo TFT na pista:
+# 7 colunas x 6 linhas (linhas 0..2 = Adversário, linhas 3..5 = Jogador)
+const GRID_COLS: int = 7
+const GRID_ROWS: int = 6
+const PLAYER_MIN_ROW: int = 3
 const BENCH_SIZE: int = 8
 const MAX_ROUNDS: int = 10
 
@@ -423,81 +421,81 @@ static func get_enemy_wave(round_num: int) -> Array:
 	var waves: Array = [
 		# Volta 1
 		[
-			{"id": "opala_ss", "star": 1, "col": 4, "row": 1},
-			{"id": "fusca_baja", "star": 1, "col": 5, "row": 2},
+			{"id": "opala_ss", "star": 1, "col": 3, "row": 2},
+			{"id": "fusca_baja", "star": 1, "col": 2, "row": 1},
 		],
 		# Volta 2
 		[
-			{"id": "opala_ss", "star": 1, "col": 4, "row": 1},
-			{"id": "kombi_oficina", "star": 1, "col": 6, "row": 2},
-			{"id": "lancer_evo", "star": 1, "col": 7, "row": 0},
+			{"id": "opala_ss", "star": 1, "col": 3, "row": 2},
+			{"id": "kombi_oficina", "star": 1, "col": 4, "row": 1},
+			{"id": "lancer_evo", "star": 1, "col": 1, "row": 0},
 		],
 		# Volta 3
 		[
-			{"id": "caminhao_guincho", "star": 1, "col": 4, "row": 2},
-			{"id": "opala_ss", "star": 2, "col": 4, "row": 1},
-			{"id": "camaro_dragster", "star": 1, "col": 7, "row": 3},
+			{"id": "caminhao_guincho", "star": 1, "col": 2, "row": 2},
+			{"id": "opala_ss", "star": 2, "col": 4, "row": 2},
+			{"id": "camaro_dragster", "star": 1, "col": 5, "row": 0},
 		],
 		# Volta 4
 		[
-			{"id": "caminhao_guincho", "star": 1, "col": 4, "row": 0},
-			{"id": "supra_mk4", "star": 2, "col": 4, "row": 2},
-			{"id": "delorean_88", "star": 1, "col": 5, "row": 1},
-			{"id": "lancer_evo", "star": 2, "col": 7, "row": 3},
+			{"id": "caminhao_guincho", "star": 1, "col": 1, "row": 2},
+			{"id": "supra_mk4", "star": 2, "col": 3, "row": 2},
+			{"id": "delorean_88", "star": 1, "col": 4, "row": 1},
+			{"id": "lancer_evo", "star": 2, "col": 6, "row": 0},
 		],
 		# Volta 5
 		[
-			{"id": "opala_ss", "star": 2, "col": 4, "row": 1},
+			{"id": "opala_ss", "star": 2, "col": 2, "row": 2},
 			{"id": "caminhao_guincho", "star": 2, "col": 4, "row": 2},
-			{"id": "kombi_oficina", "star": 2, "col": 6, "row": 1},
-			{"id": "camaro_dragster", "star": 2, "col": 7, "row": 0},
-			{"id": "skyline_r34", "star": 1, "col": 6, "row": 3},
+			{"id": "kombi_oficina", "star": 2, "col": 3, "row": 1},
+			{"id": "camaro_dragster", "star": 2, "col": 0, "row": 0},
+			{"id": "skyline_r34", "star": 1, "col": 5, "row": 1},
 		],
 		# Volta 6
 		[
-			{"id": "supra_mk4", "star": 2, "col": 4, "row": 0},
-			{"id": "fusca_baja", "star": 2, "col": 4, "row": 3},
-			{"id": "caminhao_guincho", "star": 2, "col": 4, "row": 1},
-			{"id": "skyline_r34", "star": 2, "col": 5, "row": 2},
-			{"id": "interceptor_v12", "star": 1, "col": 7, "row": 1},
+			{"id": "supra_mk4", "star": 2, "col": 2, "row": 2},
+			{"id": "fusca_baja", "star": 2, "col": 5, "row": 2},
+			{"id": "caminhao_guincho", "star": 2, "col": 3, "row": 2},
+			{"id": "skyline_r34", "star": 2, "col": 4, "row": 1},
+			{"id": "interceptor_v12", "star": 1, "col": 1, "row": 0},
 		],
 		# Volta 7
 		[
-			{"id": "bugatti_hyper", "star": 1, "col": 4, "row": 1},
-			{"id": "opala_ss", "star": 2, "col": 4, "row": 2},
-			{"id": "delorean_88", "star": 2, "col": 5, "row": 0},
-			{"id": "kombi_oficina", "star": 2, "col": 6, "row": 2},
-			{"id": "camaro_dragster", "star": 2, "col": 7, "row": 3},
-			{"id": "f1_monoposto", "star": 1, "col": 7, "row": 0},
+			{"id": "bugatti_hyper", "star": 1, "col": 3, "row": 2},
+			{"id": "opala_ss", "star": 2, "col": 2, "row": 2},
+			{"id": "delorean_88", "star": 2, "col": 4, "row": 1},
+			{"id": "kombi_oficina", "star": 2, "col": 2, "row": 1},
+			{"id": "camaro_dragster", "star": 2, "col": 6, "row": 0},
+			{"id": "f1_monoposto", "star": 1, "col": 0, "row": 0},
 		],
 		# Volta 8
 		[
-			{"id": "bugatti_hyper", "star": 2, "col": 4, "row": 1},
-			{"id": "caminhao_guincho", "star": 2, "col": 4, "row": 2},
-			{"id": "supra_mk4", "star": 2, "col": 4, "row": 0},
-			{"id": "skyline_r34", "star": 2, "col": 5, "row": 3},
-			{"id": "interceptor_v12", "star": 2, "col": 6, "row": 1},
-			{"id": "f1_monoposto", "star": 1, "col": 7, "row": 2},
+			{"id": "bugatti_hyper", "star": 2, "col": 3, "row": 2},
+			{"id": "caminhao_guincho", "star": 2, "col": 1, "row": 2},
+			{"id": "supra_mk4", "star": 2, "col": 5, "row": 2},
+			{"id": "skyline_r34", "star": 2, "col": 4, "row": 1},
+			{"id": "interceptor_v12", "star": 2, "col": 6, "row": 0},
+			{"id": "f1_monoposto", "star": 1, "col": 0, "row": 0},
 		],
 		# Volta 9
 		[
-			{"id": "bugatti_hyper", "star": 2, "col": 4, "row": 1},
-			{"id": "caminhao_guincho", "star": 2, "col": 4, "row": 2},
-			{"id": "opala_ss", "star": 3, "col": 4, "row": 0},
-			{"id": "delorean_88", "star": 2, "col": 5, "row": 1},
-			{"id": "kombi_oficina", "star": 2, "col": 6, "row": 2},
-			{"id": "interceptor_v12", "star": 2, "col": 7, "row": 0},
-			{"id": "f1_monoposto", "star": 2, "col": 7, "row": 3},
+			{"id": "bugatti_hyper", "star": 2, "col": 3, "row": 2},
+			{"id": "caminhao_guincho", "star": 2, "col": 1, "row": 2},
+			{"id": "opala_ss", "star": 3, "col": 5, "row": 2},
+			{"id": "delorean_88", "star": 2, "col": 2, "row": 1},
+			{"id": "kombi_oficina", "star": 2, "col": 4, "row": 1},
+			{"id": "interceptor_v12", "star": 2, "col": 0, "row": 0},
+			{"id": "f1_monoposto", "star": 2, "col": 6, "row": 0},
 		],
 		# Volta 10 — GRANDE FINAL!
 		[
-			{"id": "bugatti_hyper", "star": 2, "col": 4, "row": 1},
+			{"id": "bugatti_hyper", "star": 2, "col": 2, "row": 2},
 			{"id": "bugatti_hyper", "star": 2, "col": 4, "row": 2},
-			{"id": "caminhao_guincho", "star": 2, "col": 4, "row": 0},
-			{"id": "supra_mk4", "star": 3, "col": 4, "row": 3},
-			{"id": "skyline_r34", "star": 2, "col": 5, "row": 1},
-			{"id": "interceptor_v12", "star": 2, "col": 6, "row": 2},
-			{"id": "f1_monoposto", "star": 2, "col": 7, "row": 0},
+			{"id": "caminhao_guincho", "star": 2, "col": 1, "row": 2},
+			{"id": "supra_mk4", "star": 3, "col": 5, "row": 2},
+			{"id": "skyline_r34", "star": 2, "col": 3, "row": 1},
+			{"id": "interceptor_v12", "star": 2, "col": 0, "row": 0},
+			{"id": "f1_monoposto", "star": 2, "col": 6, "row": 0},
 		],
 	]
 	var idx: int = clampi(round_num - 1, 0, waves.size() - 1)

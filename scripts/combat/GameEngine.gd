@@ -70,8 +70,8 @@ func reset() -> void:
 	combat_units.clear()
 	_clear_vfx()
 
-	# Carro inicial já posicionado no grid de largada
-	var starter := _create_unit("opala_ss", "player", 1, 2, 1, -1)
+	# Carro inicial já posicionado no grid hexagonal do jogador
+	var starter := _create_unit("opala_ss", "player", 1, 3, 4, -1)
 	player_board.append(starter)
 
 	_roll_shop_internal()
@@ -79,7 +79,7 @@ func reset() -> void:
 
 	if _arena_ref != null:
 		sync_positions_from_arena(_arena_ref)
-	status_message.emit("Volta 1 — Monte seu grid de largada e clique em LARGADA", Color("#38bdf8"))
+	status_message.emit("Volta 1 — Monte seu time no grid hexagonal e clique em LARGADA", Color("#38bdf8"))
 	state_changed.emit()
 
 
@@ -89,11 +89,11 @@ func sync_positions_from_arena(arena: Variant) -> void:
 		return
 	for u in player_board:
 		u["pos"] = arena.cell_to_world(u["col"], u["row"])
-		u["angle"] = 0.0
+		u["angle"] = -PI * 0.5
 		_reset_unit_to_base(u)
 	for u in enemy_board:
 		u["pos"] = arena.cell_to_world(u["col"], u["row"])
-		u["angle"] = PI
+		u["angle"] = PI * 0.5
 		_reset_unit_to_base(u)
 
 
@@ -113,7 +113,7 @@ func _create_unit(bp_id: String, owner: String, star: int, col: int, row: int, b
 		"row": row,
 		"bench_idx": bench_idx,
 		"pos": Vector2.ZERO,
-		"angle": 0.0 if owner == "player" else PI,
+		"angle": -PI * 0.5 if owner == "player" else PI * 0.5,
 		"alive": true,
 		"hp": 100.0,
 		"max_hp": 100.0,
@@ -384,7 +384,7 @@ func _remove_player_unit(uid: String) -> void:
 func move_unit_to_grid(uid: String, col: int, row: int) -> bool:
 	if phase != "prep":
 		return false
-	if col < 0 or col > GameData.PLAYER_MAX_COL or row < 0 or row >= GameData.GRID_ROWS:
+	if col < 0 or col >= GameData.GRID_COLS or row < GameData.PLAYER_MIN_ROW or row >= GameData.GRID_ROWS:
 		return false
 	var unit = _find_player_unit_by_uid(uid)
 	if unit == null:
@@ -487,10 +487,10 @@ func quick_toggle_unit(uid: String) -> bool:
 		return false
 	if unit["bench_idx"] != -1:
 		var bp: Dictionary = blueprints[unit["blueprint_id"]]
-		# Tanques/melee na frente (col 3), artilheiros atrás (col 0..1)
-		var cols_order: Array = [3, 2, 1, 0] if bp["range"] <= 1 else [0, 1, 2, 3]
-		for c in cols_order:
-			for r in [1, 2, 0, 3]:
+		# Tanques/melee na linha de frente (row 3), artilheiros atrás (row 5)
+		var rows_order: Array = [3, 4, 5] if bp["range"] <= 1 else [5, 4, 3]
+		for r in rows_order:
+			for c in [3, 2, 4, 1, 5, 0, 6]:
 				if get_board_unit_at(c, r) == null:
 					return move_unit_to_grid(uid, c, r)
 		return false
@@ -578,7 +578,7 @@ func start_combat() -> void:
 		var c: Dictionary = u.duplicate(true)
 		_reset_unit_to_base(c)
 		c["pos"] = _arena_ref.cell_to_world(u["col"], u["row"]) if _arena_ref != null else u["pos"]
-		c["angle"] = 0.0
+		c["angle"] = -PI * 0.5
 		c["atk_cd"] = 0.2 + randf() * 0.2
 		p_clones.append(c)
 
@@ -587,7 +587,7 @@ func start_combat() -> void:
 		var c: Dictionary = u.duplicate(true)
 		_reset_unit_to_base(c)
 		c["pos"] = _arena_ref.cell_to_world(u["col"], u["row"]) if _arena_ref != null else u["pos"]
-		c["angle"] = PI
+		c["angle"] = PI * 0.5
 		c["atk_cd"] = 0.2 + randf() * 0.2
 		e_clones.append(c)
 
@@ -902,14 +902,16 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 					"vel": Vector2.from_angle(ang) * 440.0,
 					"speed": 440.0,
 					"damage": roundf(power * 0.65),
-					"color": Color("#fda4af"),
-					"radius": 5.0,
+					"color": Color("#d6d3d1"),
+					"radius": 5.5,
+					"style": "gravel",
 					"piercing": false,
 					"hit_uids": [],
 					"splash_radius": 0.0,
 					"is_ability": true,
 					"life": 0.75,
 				})
+			_spawn_particles(caster["pos"], Color("#a8a29e"), 14, 140.0)
 
 		"tow_hook":
 			# Caminhão Guincho: puxa o inimigo MAIS DISTANTE com corrente metálica!
@@ -921,27 +923,30 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 			far["pos"] = caster["pos"] + pull_dir * 42.0
 			far["stun_timer"] = maxf(far["stun_timer"], 1.8)
 			_apply_damage(caster, far, power, true)
-			_spawn_particles(far["pos"], Color("#facc15"), 14, 120.0)
+			shockwaves.append({"pos": far["pos"], "radius": 8.0, "max_radius": 68.0, "color": Color("#facc15"), "alpha": 1.0, "width": 4.0})
+			_spawn_particles(far["pos"], Color("#facc15"), 18, 150.0)
 
 		"fire_drift":
 			# Supra MK4: drift incendiário deixando poça de fogo na pista
 			var dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
 			caster["pos"] += dir * 36.0
+			caster["angle"] += PI * 1.5
 			hazards.append({
 				"type": "fire",
 				"owner": caster["owner"],
 				"source_uid": caster["uid"],
 				"pos": target["pos"],
-				"radius": 82.0,
+				"radius": 85.0,
 				"power": power / 4.5,
 				"life": 4.5,
 				"tick_cd": 0.0,
 			})
 			_apply_damage(caster, target, roundf(power * 0.6), true)
-			shockwaves.append({"pos": target["pos"], "radius": 8.0, "max_radius": 82.0, "color": Color("#f97316"), "alpha": 1.0, "width": 4.0})
+			shockwaves.append({"pos": target["pos"], "radius": 10.0, "max_radius": 88.0, "color": Color("#f97316"), "alpha": 1.0, "width": 4.5})
+			_spawn_particles(target["pos"], Color("#f97316"), 20, 150.0)
 
 		"flame_line":
-			# Camaro Dragster: jato perfurante em linha reta na raia
+			# Camaro Dragster: jato perfurante em linha reta na pista
 			var dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
 			projectiles.append({
 				"owner": caster["owner"],
@@ -952,24 +957,26 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 				"speed": 640.0,
 				"damage": power,
 				"color": Color("#f97316"),
-				"radius": 11.0,
+				"radius": 12.0,
+				"style": "flame",
 				"piercing": true,
 				"hit_uids": [],
 				"splash_radius": 0.0,
 				"is_ability": true,
 				"life": 1.4,
 			})
+			_spawn_particles(caster["pos"], Color("#fde047"), 14, 130.0)
 
 		"emp_blink":
 			# DeLorean 88: pulso EMP paralisante + rastro azul
-			shockwaves.append({"pos": caster["pos"], "radius": 10.0, "max_radius": 145.0, "color": Color("#06b6d4"), "alpha": 1.0, "width": 4.0})
+			shockwaves.append({"pos": caster["pos"], "radius": 12.0, "max_radius": 150.0, "color": Color("#06b6d4"), "alpha": 1.0, "width": 5.0})
 			for foe in combat_units:
 				if not foe["alive"] or foe["owner"] == caster["owner"]:
 					continue
-				if foe["pos"].distance_to(caster["pos"]) <= 145.0:
+				if foe["pos"].distance_to(caster["pos"]) <= 150.0:
 					_apply_damage(caster, foe, power, true)
 					foe["stun_timer"] = maxf(foe["stun_timer"], 1.6)
-					_spawn_particles(foe["pos"], Color("#06b6d4"), 10, 110.0)
+					_spawn_particles(foe["pos"], Color("#06b6d4"), 12, 130.0)
 
 		"smoke_boost":
 			# Skyline R34: fumaça de aceleração para aliados + rajada dupla
@@ -983,6 +990,7 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 				"life": 3.5,
 				"tick_cd": 0.0,
 			})
+			shockwaves.append({"pos": caster["pos"], "radius": 10.0, "max_radius": 125.0, "color": Color("#38bdf8"), "alpha": 0.9, "width": 3.5})
 			for ally in combat_units:
 				if ally["alive"] and ally["owner"] == caster["owner"] and ally["pos"].distance_to(caster["pos"]) <= 150.0:
 					ally["boost_timer"] = 4.0
@@ -1008,7 +1016,8 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 					"speed": 390.0,
 					"damage": power,
 					"color": Color("#ef4444"),
-					"radius": 6.5,
+					"radius": 7.5,
+					"style": "rocket",
 					"piercing": false,
 					"hit_uids": [],
 					"splash_radius": 65.0,
@@ -1032,7 +1041,8 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 					"speed": 720.0,
 					"damage": roundf(power * 0.65),
 					"color": Color("#06b6d4"),
-					"radius": 7.5,
+					"radius": 8.0,
+					"style": "blade",
 					"piercing": true,
 					"hit_uids": [],
 					"splash_radius": 0.0,
