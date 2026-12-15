@@ -50,6 +50,14 @@ func _ready() -> void:
 	_init_scorch_pool()
 
 
+func _make_shader_mat(path: String, tex: Texture2D, tint: Color = Color(1, 1, 1, 1)) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(path)
+	m.set_shader_parameter("tex", tex)
+	m.set_shader_parameter("tint", tint)
+	return m
+
+
 func _make_tex_vfx_mat(tex: Texture2D, tint: Color, additive: bool = true, double_sided: bool = true) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex
@@ -132,7 +140,7 @@ func _init_shockwave_pool() -> void:
 		_shockwave_pool.append({"node": mi, "mat": mat})
 
 
-func _make_crossed_plume(length: float, width: float, mat: StandardMaterial3D) -> Node3D:
+func _make_crossed_plume(length: float, width: float, mat: Material) -> Node3D:
 	# Dois planos cruzados (horizontal + vertical) com textura de jato de fogo/plasma!
 	var holder := Node3D.new()
 	var qh := QuadMesh.new()
@@ -243,10 +251,10 @@ func _init_projectile_pool() -> void:
 
 func _init_hazard_pool() -> void:
 	var flat_q := _make_flat_quad(2.0)
-	var mat_fire_ring := _make_tex_vfx_mat(_tex_fire_ring, Color(1.2, 1.0, 0.85, 0.95), true, true)
-	var mat_fire_plume := _make_tex_vfx_mat(_tex_flame_jet, Color(1.2, 0.95, 0.8, 0.85), true, true)
-	var mat_oil := _make_tex_vfx_mat(_tex_oil, Color(1.0, 1.0, 1.0, 0.96), false, true)
-	var mat_pit := _make_tex_vfx_mat(_tex_pit, Color(0.9, 1.25, 0.95, 0.92), true, true)
+	var mat_fire_ring: Material = _make_shader_mat("res://assets/shaders/fire_dissolve.gdshader", _tex_fire_ring, Color(1.2, 1.0, 0.85, 0.95))
+	var mat_fire_plume: Material = _make_shader_mat("res://assets/shaders/fire_dissolve.gdshader", _tex_flame_jet, Color(1.2, 0.95, 0.8, 0.85))
+	var mat_oil: Material = _make_shader_mat("res://assets/shaders/oil_slick.gdshader", _tex_oil)
+	var mat_pit: Material = _make_shader_mat("res://assets/shaders/holo_pitstop.gdshader", _tex_pit, Color(0.9, 1.25, 0.95, 0.92))
 	var mat_smoke := _make_tex_vfx_mat(_tex_puff, Color(0.75, 0.72, 0.68, 0.42), false, true)
 
 	for i in range(MAX_HAZARDS):

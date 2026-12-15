@@ -7,6 +7,7 @@ extends Control
 ##  - Rodapé (138px): Dock da Loja TFT (Nível/XP/Reroll + 5 Cartas)
 
 var engine: GameEngine
+var insp_panel: PanelContainer
 var arena: TrackArena3D
 var audio: AudioManager
 
@@ -97,6 +98,10 @@ func _on_status_message(text: String, color: Color) -> void:
 	if lbl_status != null:
 		lbl_status.text = text
 		lbl_status.add_theme_color_override("font_color", color)
+		lbl_status.modulate.a = 1.0
+		var tw := create_tween()
+		tw.tween_interval(2.5)
+		tw.tween_property(lbl_status, "modulate:a", 0.0, 0.8)
 
 
 # ================= CONSTRUÇÃO DA UI LIMPA =================
@@ -149,33 +154,44 @@ func _style_bar(bar: ProgressBar, fill_col: Color) -> void:
 	bar.add_theme_stylebox_override("fill", fill)
 
 
+func _glass(radius: int = 12) -> StyleBoxFlat:
+	var st := _make_panel_style(Color(0.06, 0.07, 0.10, 0.62), Color(1, 1, 1, 0.10), radius)
+	st.shadow_color = Color(0, 0, 0, 0.35)
+	st.shadow_size = 6
+	return st
+
+
 func _build_ui() -> void:
 	# Fundo base
-	var bg := ColorRect.new()
-	bg.color = Color("#0b1018")
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	arena = TrackArena3D.new()
+	arena.set_anchors_preset(Control.PRESET_FULL_RECT)
+	arena.unit_selected.connect(func(uid: String):
+		engine.selected_uid = uid
+		_refresh_inspector()
+	)
+	arena.unit_hovered.connect(_on_unit_hovered)
+	arena.unit_moved_to_grid.connect(func(uid: String, c: int, r: int): engine.move_unit_to_grid(uid, c, r))
+	arena.unit_moved_to_bench.connect(func(uid: String, idx: int): engine.move_unit_to_bench(uid, idx))
+	arena.unit_quick_toggled.connect(func(uid: String): engine.quick_toggle_unit(uid))
+	arena.unit_sold.connect(func(uid: String): engine.sell_unit(uid))
+	add_child(arena)
 
 	var root := VBoxContainer.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_theme_constant_override("separation", 6)
 	add_child(root)
 
 	# 1. BARRA SUPERIOR DE TELEMETRIA (46px)
 	var top_panel := PanelContainer.new()
-	top_panel.custom_minimum_size = Vector2(0, 46)
-	top_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#0f172a"), Color("#1e293b"), 0))
+	top_panel.custom_minimum_size = Vector2(0, 40)
+	top_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	top_panel.add_theme_stylebox_override("panel", _glass(20))
 	root.add_child(top_panel)
 
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 14)
 	top_panel.add_child(top_row)
-
-	var title := Label.new()
-	title.text = "TURBO TACTICS"
-	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", Color("#38bdf8"))
-	top_row.add_child(title)
 
 	lbl_round = Label.new()
 	lbl_round.add_theme_font_size_override("font_size", 13)
@@ -184,11 +200,13 @@ func _build_ui() -> void:
 
 	# Feed de status integrado na barra superior (zero sobreposição na pista!)
 	lbl_status = Label.new()
-	lbl_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_status.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_status.clip_text = true
-	lbl_status.add_theme_font_size_override("font_size", 13)
-	top_row.add_child(lbl_status)
+	lbl_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl_status.add_theme_font_size_override("font_size", 14)
+	lbl_status.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	lbl_status.add_theme_constant_override("outline_size", 6)
+	root.add_child(lbl_status)
 
 	# HP do Piloto
 	var hp_wrap := HBoxContainer.new()
@@ -255,18 +273,21 @@ func _build_ui() -> void:
 	# 2. ÁREA CENTRAL (3 COLUNAS LIMPAS)
 	var mid_margin := MarginContainer.new()
 	mid_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid_margin.add_theme_constant_override("margin_left", 8)
 	mid_margin.add_theme_constant_override("margin_right", 8)
 	root.add_child(mid_margin)
 
 	var mid_row := HBoxContainer.new()
 	mid_row.add_theme_constant_override("separation", 8)
+	mid_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid_margin.add_child(mid_row)
 
 	# 2A. PAINEL ESQUERDO: SINERGIAS
 	var syn_panel := PanelContainer.new()
-	syn_panel.custom_minimum_size = Vector2(190, 0)
-	syn_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#0f172a")))
+	syn_panel.custom_minimum_size = Vector2(176, 0)
+	syn_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	syn_panel.add_theme_stylebox_override("panel", _glass())
 	mid_row.add_child(syn_panel)
 
 	var syn_col := VBoxContainer.new()
@@ -290,6 +311,7 @@ func _build_ui() -> void:
 
 	var syn_scroll := ScrollContainer.new()
 	syn_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	syn_scroll.custom_minimum_size = Vector2(0, 250)
 	syn_col.add_child(syn_scroll)
 
 	synergies_box = VBoxContainer.new()
@@ -298,32 +320,18 @@ func _build_ui() -> void:
 	syn_scroll.add_child(synergies_box)
 
 	# 2B. CENTRO: PISTA DE CORRIDA + PIT LANE
-	var arena_frame := PanelContainer.new()
+	var arena_frame := Control.new()
 	arena_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arena_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var af_style := _make_panel_style(Color("#132018"), Color("#1e293b"), 10)
-	af_style.set_content_margin_all(2)
-	arena_frame.add_theme_stylebox_override("panel", af_style)
+	arena_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid_row.add_child(arena_frame)
 
-	arena = TrackArena3D.new()
-	arena.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arena.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arena.unit_selected.connect(func(uid: String):
-		engine.selected_uid = uid
-		_refresh_inspector()
-	)
-	arena.unit_hovered.connect(_on_unit_hovered)
-	arena.unit_moved_to_grid.connect(func(uid: String, c: int, r: int): engine.move_unit_to_grid(uid, c, r))
-	arena.unit_moved_to_bench.connect(func(uid: String, idx: int): engine.move_unit_to_bench(uid, idx))
-	arena.unit_quick_toggled.connect(func(uid: String): engine.quick_toggle_unit(uid))
-	arena.unit_sold.connect(func(uid: String): engine.sell_unit(uid))
-	arena_frame.add_child(arena)
-
 	# 2C. PAINEL DIREITO: DETALHES DO CARRO / MEDIDOR DE DANO
-	var insp_panel := PanelContainer.new()
+	insp_panel = PanelContainer.new()
 	insp_panel.custom_minimum_size = Vector2(224, 0)
-	insp_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#0f172a")))
+	insp_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	insp_panel.visible = false
+	insp_panel.add_theme_stylebox_override("panel", _glass())
 	mid_row.add_child(insp_panel)
 
 	var insp_col := VBoxContainer.new()
@@ -338,6 +346,7 @@ func _build_ui() -> void:
 
 	var insp_scroll := ScrollContainer.new()
 	insp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	insp_scroll.custom_minimum_size = Vector2(0, 300)
 	insp_col.add_child(insp_scroll)
 
 	inspector_box = VBoxContainer.new()
@@ -347,8 +356,9 @@ func _build_ui() -> void:
 
 	# 3. RODAPÉ: LOJA TFT (136px)
 	var shop_panel := PanelContainer.new()
-	shop_panel.custom_minimum_size = Vector2(0, 136)
-	shop_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#0f172a"), Color("#1e293b"), 0))
+	shop_panel.custom_minimum_size = Vector2(980, 136)
+	shop_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	shop_panel.add_theme_stylebox_override("panel", _glass(14))
 	root.add_child(shop_panel)
 
 	var shop_row := HBoxContainer.new()
@@ -578,6 +588,9 @@ func _refresh_synergies() -> void:
 func _refresh_inspector() -> void:
 	for child in inspector_box.get_children():
 		child.queue_free()
+	var _in_combat: bool = engine.phase == "combat" or engine.phase == "round_end"
+	var _has_sel: bool = engine.selected_uid != "" and engine.find_visible_unit(engine.selected_uid) != null
+	insp_panel.visible = _in_combat or _has_sel
 
 	if engine.phase == "combat" or engine.phase == "round_end":
 		inspector_title.text = "MEDIDOR DE DANO"

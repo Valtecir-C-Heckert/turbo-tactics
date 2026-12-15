@@ -48,8 +48,10 @@ var last_click_uid: String = ""
 var last_click_time: int = 0
 var _vfx_clock: float = 0.0
 var _shake_trauma: float = 0.0
-var _cam_base_pos: Vector3 = Vector3(0.0, 14.5, 13.8)
-var _cam_target: Vector3 = Vector3(0.0, 0.0, 0.7)
+var _cam_base_pos: Vector3 = Vector3(0.0, 21.0, 14.8)
+var _cam_target: Vector3 = Vector3(0.0, 0.0, 2.0)
+var _zoom: float = 1.0
+var _target_zoom: float = 1.0
 
 var gantry_lights: Array[MeshInstance3D] = []
 var mat_light_red: StandardMaterial3D
@@ -107,7 +109,7 @@ func _build_viewport_and_scene() -> void:
 
 	# Câmera 2.5D isométrica TFT firme e estável
 	camera = Camera3D.new()
-	camera.fov = 39.0
+	camera.fov = 29.0
 	camera.near = 0.5
 	camera.far = 120.0
 	camera.position = _cam_base_pos
@@ -130,7 +132,10 @@ func _build_viewport_and_scene() -> void:
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#24150e")
+	env.background_color = Color("#2a170f")
+	env.fog_enabled = true
+	env.fog_light_color = Color("#5a3622")
+	env.fog_density = 0.012
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#9c7052")
 	env.ambient_light_energy = 0.34
@@ -252,17 +257,15 @@ func _build_hex_racetrack_3d() -> void:
 		fm.material_override = mat_b_fire
 		track_root.add_child(fm)
 
-	# 4B. Pórtico de Largada em aço enferrujado com 5 luzes
-	mat_light_red = _make_mat(Color("#ef4444"), 0.1, 0.2, 2.8)
-	mat_light_green = _make_mat(Color("#22c55e"), 0.1, 0.2, 3.2)
-	_add_3d_box(track_root, Vector3(0.24, 2.6, 0.24), Vector3(-8.25, 1.3, 0.0), mat_rust, true)
-	_add_3d_box(track_root, Vector3(0.24, 2.6, 0.24), Vector3(8.25, 1.3, 0.0), mat_rust, true)
-	_add_3d_box(track_root, Vector3(16.7, 0.28, 0.36), Vector3(0.0, 2.55, 0.0), mat_rust, true)
-	gantry_lights.clear()
-	for li in range(5):
-		var lx: float = -2.0 + li * 1.0
-		var light_box := _add_3d_box(track_root, Vector3(0.38, 0.22, 0.42), Vector3(lx, 2.48, 0.0), mat_light_red, false)
-		gantry_lights.append(light_box)
+	# 4B. (pórtico removido: não atrapalha mais a visão)
+	# Luz quente nos barris em chamas
+	for bp2 in [Vector3(-8.6, 1.0, -5.1), Vector3(8.6, 1.0, -5.1), Vector3(-8.6, 1.0, 4.4), Vector3(8.6, 1.0, 4.4)]:
+		var ol := OmniLight3D.new()
+		ol.position = bp2
+		ol.light_color = Color("#ff8a3c")
+		ol.light_energy = 0.9
+		ol.omni_range = 5.0
+		track_root.add_child(ol)
 
 	# 4C. Arquibancada de sucata/aço ao fundo
 	for tier in range(3):
@@ -422,6 +425,17 @@ func _gui_input(event: InputEvent) -> void:
 	if engine_ref == null:
 		return
 
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_target_zoom = clampf(_target_zoom + 0.08, 0.65, 1.4)
+			return
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_target_zoom = clampf(_target_zoom - 0.08, 0.65, 1.4)
+			return
+		elif event.button_index == MOUSE_BUTTON_MIDDLE:
+			_target_zoom = 1.0
+			return
+
 	if event is InputEventMouseMotion:
 		var p3: Vector3 = _screen_to_ground_3d(event.position)
 		hover_cell = _world3d_to_hex(p3)
@@ -580,20 +594,16 @@ func sync_3d_scene(dt: float) -> void:
 		return
 	_vfx_clock += dt
 
-	# 0. Câmera estável (sem zoom constante, apenas shake leve em explosões)
+	# 0. Câmera estilo TFT com zoom suave (roda do mouse) e shake leve em explosões
+	_zoom = lerpf(_zoom, _target_zoom, clampf(dt * 8.0, 0.0, 1.0))
+	var cam_pos: Vector3 = _cam_target + (_cam_base_pos - _cam_target) / _zoom
 	if _shake_trauma > 0.0:
 		_shake_trauma = maxf(0.0, _shake_trauma - dt * 3.0)
 		var mag: float = _shake_trauma * _shake_trauma * 0.32
-		camera.position = _cam_base_pos + Vector3(randf_range(-mag, mag), 0.0, randf_range(-mag, mag))
+		cam_pos += Vector3(randf_range(-mag, mag), 0.0, randf_range(-mag, mag))
+	if cam_pos != camera.position:
+		camera.position = cam_pos
 		camera.look_at(_cam_target, Vector3.UP)
-	elif camera.position != _cam_base_pos:
-		camera.position = _cam_base_pos
-		camera.look_at(_cam_target, Vector3.UP)
-
-	# 0B. Semáforo F1 (vermelho na preparação -> verde brilhante na largada!)
-	var g_mat: StandardMaterial3D = mat_light_green if engine_ref.phase == "combat" else mat_light_red
-	for lb in gantry_lights:
-		lb.material_override = g_mat
 
 	# 1. Atualiza destaques dos hexágonos 3D
 	var is_prep: bool = engine_ref.phase == "prep"
