@@ -143,6 +143,12 @@ func _create_unit(bp_id: String, owner: String, star: int, col: int, row: int, b
 		"hit_flash": 0.0,
 		"attack_anim": 0.0,
 		"cast_anim": 0.0,
+		"wheelie_anim": 0.0,
+		"spin_anim": 0.0,
+		"death_anim": 0.0,
+		"pull_timer": 0.0,
+		"pull_start": Vector2.ZERO,
+		"pull_target": Vector2.ZERO,
 		"jump_height": 0.0,
 		"jump_timer": 0.0,
 		"jump_start": Vector2.ZERO,
@@ -180,6 +186,10 @@ func _reset_unit_to_base(u: Dictionary) -> void:
 	u["hit_flash"] = 0.0
 	u["attack_anim"] = 0.0
 	u["cast_anim"] = 0.0
+	u["wheelie_anim"] = 0.0
+	u["spin_anim"] = 0.0
+	u["death_anim"] = 0.0
+	u["pull_timer"] = 0.0
 	u["jump_height"] = 0.0
 	u["jump_timer"] = 0.0
 	u["damage_dealt"] = 0.0
@@ -701,6 +711,8 @@ func tick(raw_dt: float) -> void:
 
 	for u in combat_units:
 		if not u["alive"]:
+			if u["death_anim"] > 0.0:
+				u["death_anim"] = maxf(0.0, u["death_anim"] - sim_dt * 1.8)
 			continue
 
 		if u["hit_flash"] > 0.0:
@@ -709,6 +721,10 @@ func tick(raw_dt: float) -> void:
 			u["attack_anim"] = maxf(0.0, u["attack_anim"] - sim_dt * 5.0)
 		if u["cast_anim"] > 0.0:
 			u["cast_anim"] = maxf(0.0, u["cast_anim"] - sim_dt * 3.0)
+		if u["wheelie_anim"] > 0.0:
+			u["wheelie_anim"] = maxf(0.0, u["wheelie_anim"] - sim_dt * 2.0)
+		if u["spin_anim"] > 0.0:
+			u["spin_anim"] = maxf(0.0, u["spin_anim"] - sim_dt * 2.2)
 		if u["slow_timer"] > 0.0:
 			u["slow_timer"] = maxf(0.0, u["slow_timer"] - sim_dt)
 		if u["boost_timer"] > 0.0:
@@ -719,6 +735,13 @@ func tick(raw_dt: float) -> void:
 
 		if u["mana_regen"] > 0.0:
 			u["mana"] = minf(u["max_mana"], u["mana"] + u["mana_regen"] * sim_dt)
+
+		# Animação suave de puxão (Arpão do Guincho / Turbina de Vácuo do Bugatti!)
+		if u["pull_timer"] > 0.0:
+			u["pull_timer"] = maxf(0.0, u["pull_timer"] - sim_dt)
+			var pt: float = clampf(1.0 - (u["pull_timer"] / 0.35), 0.0, 1.0)
+			u["pos"] = u["pull_start"].lerp(u["pull_target"], pt * pt)
+			continue
 
 		# Animação de salto (Fusca Baja!)
 		if u["jump_timer"] > 0.0:
@@ -941,23 +964,28 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 			_spawn_particles(caster["pos"], Color("#a8a29e"), 14, 140.0)
 
 		"tow_hook":
-			# Caminhão Guincho: puxa o inimigo MAIS DISTANTE com corrente metálica!
+			# Caminhão Guincho: arpão de ferro puxa suavemente o inimigo mais distante!
 			var far = _find_farthest_enemy(caster)
 			if far == null:
 				far = target
-			hook_lines.append({"from": caster["pos"], "to": far["pos"], "alpha": 1.0})
 			var pull_dir: Vector2 = (far["pos"] - caster["pos"]).normalized()
-			far["pos"] = caster["pos"] + pull_dir * 42.0
+			var dest: Vector2 = caster["pos"] + pull_dir * 46.0
+			hook_lines.append({"from": caster["pos"], "to": far["pos"], "alpha": 1.0})
+			far["pull_start"] = far["pos"]
+			far["pull_target"] = dest
+			far["pull_timer"] = 0.35
 			far["stun_timer"] = maxf(far["stun_timer"], 1.8)
 			_apply_damage(caster, far, power, true)
-			shockwaves.append({"pos": far["pos"], "radius": 8.0, "max_radius": 68.0, "color": Color("#facc15"), "alpha": 1.0, "width": 4.0})
+			sfx_event.emit("harpoon")
+			shockwaves.append({"pos": dest, "radius": 8.0, "max_radius": 68.0, "color": Color("#facc15"), "alpha": 1.0, "width": 4.0})
 			_spawn_particles(far["pos"], Color("#facc15"), 18, 150.0)
 
 		"fire_drift":
-			# Supra MK4: drift incendiário deixando poça de fogo na pista
+			# Supra MK4: drift 360° incendiário deixando anel de fogo no asfalto
 			var dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
-			caster["pos"] += dir * 36.0
-			caster["angle"] += PI * 1.5
+			caster["pos"] += dir * 32.0
+			caster["spin_anim"] = 1.0
+			sfx_event.emit("flamethrower")
 			hazards.append({
 				"type": "fire",
 				"owner": caster["owner"],
@@ -973,7 +1001,9 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 			_spawn_particles(target["pos"], Color("#f97316"), 20, 150.0)
 
 		"flame_line":
-			# Camaro Dragster: jato perfurante em linha reta na pista
+			# Camaro Dragster: empina (wheelie!) e dispara jato de fogo V8 perfurante
+			caster["wheelie_anim"] = 1.0
+			sfx_event.emit("flamethrower")
 			var dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
 			projectiles.append({
 				"owner": caster["owner"],
@@ -995,7 +1025,8 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 			_spawn_particles(caster["pos"], Color("#fde047"), 14, 130.0)
 
 		"emp_blink":
-			# DeLorean 88: pulso EMP paralisante + rastro azul
+			# DeLorean 88: sobrecarga das bobinas Tesla paralisando inimigos
+			sfx_event.emit("emp")
 			shockwaves.append({"pos": caster["pos"], "radius": 12.0, "max_radius": 150.0, "color": Color("#06b6d4"), "alpha": 1.0, "width": 5.0})
 			for foe in combat_units:
 				if not foe["alive"] or foe["owner"] == caster["owner"]:
@@ -1006,7 +1037,7 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 					_spawn_particles(foe["pos"], Color("#06b6d4"), 12, 130.0)
 
 		"smoke_boost":
-			# Skyline R34: fumaça de aceleração para aliados + rajada dupla
+			# Skyline R34: cortina de fumaça acelerando aliados + rajada
 			hazards.append({
 				"type": "smoke",
 				"owner": caster["owner"],
@@ -1025,7 +1056,8 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 			_apply_damage(caster, target, power, true)
 
 		"homing_missiles":
-			# Interceptor V12: 3 mísseis teleguiados explosivos
+			# Interceptor V12: salva de 3 foguetes teleguiados do pod de teto
+			sfx_event.emit("rocket")
 			var foes: Array = []
 			for f in combat_units:
 				if f["alive"] and f["owner"] != caster["owner"]:
@@ -1053,9 +1085,10 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 				})
 
 		"drs_barrage":
-			# F1 Monoposto: DRS +85% Vel Atk + 2 disparos supersônicos perfurantes
+			# F1 Monoposto: DRS +85% Vel Atk + 2 lâminas supersônicas
 			caster["boost_timer"] = 4.0
 			caster["boost_as"] = maxf(caster["boost_as"], 0.85)
+			sfx_event.emit("emp")
 			var dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
 			for offset_y in [-8.0, 8.0]:
 				var perp: Vector2 = Vector2(-dir.y, dir.x) * float(offset_y)
@@ -1078,14 +1111,17 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 				})
 
 		"vacuum_nova":
-			# Bugatti Hyper: escudo de carbono + puxa inimigos próximos + explosão
+			# Bugatti Hyper: escudo + puxão suave pela turbina de vácuo + detonação
 			caster["shield"] += power
+			sfx_event.emit("emp")
 			shockwaves.append({"pos": caster["pos"], "radius": 14.0, "max_radius": 165.0, "color": Color("#38bdf8"), "alpha": 1.0, "width": 4.5})
 			for foe in combat_units:
 				if not foe["alive"] or foe["owner"] == caster["owner"]:
 					continue
 				if foe["pos"].distance_to(caster["pos"]) <= 165.0:
-					foe["pos"] = foe["pos"].lerp(caster["pos"], 0.48)
+					foe["pull_start"] = foe["pos"]
+					foe["pull_target"] = foe["pos"].lerp(caster["pos"], 0.50)
+					foe["pull_timer"] = 0.32
 					_apply_damage(caster, foe, roundf(power * 0.9), true)
 					foe["stun_timer"] = maxf(foe["stun_timer"], 1.0)
 
@@ -1220,6 +1256,7 @@ func _apply_damage(attacker, target: Dictionary, raw_dmg: float, is_ability: boo
 
 	if target["hp"] <= 0.0:
 		target["alive"] = false
+		target["death_anim"] = 1.0
 		_spawn_particles(target["pos"], Color("#ef4444"), 22, 165.0)
 		_spawn_particles(target["pos"], Color("#facc15"), 12, 120.0)
 		_spawn_particles(target["pos"], Color("#1e293b"), 14, 75.0)

@@ -115,30 +115,30 @@ func _build_viewport_and_scene() -> void:
 	camera.look_at(_cam_target, Vector3.UP)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_energy = 1.45
-	sun.light_color = Color("#fff7ed")
+	sun.light_energy = 1.6
+	sun.light_color = Color("#ffcf99")
 	sun.shadow_enabled = true
-	sun.rotation_degrees = Vector3(-52.0, -25.0, 0.0)
+	sun.rotation_degrees = Vector3(-48.0, -28.0, 0.0)
 	world_root.add_child(sun)
 
 	var fill := DirectionalLight3D.new()
-	fill.light_energy = 0.5
-	fill.light_color = Color("#bae6fd")
+	fill.light_energy = 0.45
+	fill.light_color = Color("#fdba74")
 	fill.rotation_degrees = Vector3(-35.0, 150.0, 0.0)
 	world_root.add_child(fill)
 
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#0a120e")
+	env.background_color = Color("#3a2216")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#cbd5e1")
-	env.ambient_light_energy = 0.58
+	env.ambient_light_color = Color("#d9a37c")
+	env.ambient_light_energy = 0.62
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.65
-	env.glow_bloom = 0.20
-	env.glow_hdr_threshold = 0.92
+	env.glow_intensity = 0.72
+	env.glow_bloom = 0.24
+	env.glow_hdr_threshold = 0.90
 	env_node.environment = env
 	world_root.add_child(env_node)
 
@@ -161,44 +161,55 @@ func _add_3d_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: StandardMateria
 	return mi
 
 
+func _make_tex_mat(tex_path: String, uv_scale: Vector3 = Vector3.ONE, normal_path: String = "", roughness: float = 0.85, metallic: float = 0.08) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	var t = load(tex_path)
+	if t is Texture2D:
+		m.albedo_texture = t
+	m.uv1_scale = uv_scale
+	m.roughness = roughness
+	m.metallic = metallic
+	if normal_path != "":
+		var nt = load(normal_path)
+		if nt is Texture2D:
+			m.normal_enabled = true
+			m.normal_texture = nt
+	return m
+
+
 func _build_hex_racetrack_3d() -> void:
 	var track_root := Node3D.new()
 	world_root.add_child(track_root)
 
-	var mat_grass_a := _make_mat(Color("#13261a"), 0.0, 0.95)
-	var mat_grass_b := _make_mat(Color("#183021"), 0.0, 0.95)
-	var mat_asphalt := _make_mat(Color("#1e232c"), 0.08, 0.80)
-	var mat_hex_fill := _make_mat(Color("#252c38"), 0.12, 0.72)
-	var mat_red := _make_mat(Color("#dc2626"), 0.1, 0.55)
-	var mat_white := _make_mat(Color("#f1f5f9"), 0.1, 0.55)
-	var mat_black := _make_mat(Color("#0b0f16"), 0.05, 0.85)
-	var mat_wall := _make_mat(Color("#475569"), 0.35, 0.55)
-	var mat_rail := _make_mat(Color("#cbd5e1"), 0.75, 0.3)
+	var mat_sand := _make_tex_mat("res://assets/textures/desert_sand.png", Vector3(6, 6, 1), "", 0.96, 0.0)
+	var mat_asphalt := _make_tex_mat("res://assets/textures/wasteland_asphalt.png", Vector3(4, 3, 1), "res://assets/textures/asphalt_normal.png", 0.82, 0.08)
+	var mat_rust := _make_tex_mat("res://assets/textures/rusted_steel.png", Vector3(3, 1, 1), "", 0.62, 0.65)
+	var mat_hazard := _make_tex_mat("res://assets/textures/hazard_stripe.png", Vector3(1, 12, 1), "", 0.68, 0.25)
+	var mat_hex_fill := _make_mat(Color("#24201e"), 0.15, 0.78)
+	var mat_red := _make_mat(Color("#991b1b"), 0.2, 0.6)
+	var mat_white := _make_mat(Color("#d6d3d1"), 0.1, 0.7)
+	var mat_black := _make_mat(Color("#121010"), 0.08, 0.88)
+	var mat_wall := mat_rust
+	var mat_rail := _make_mat(Color("#78716c"), 0.75, 0.4)
 
-	mat_hex_player = _make_mat(Color("#38bdf8", 0.55), 0.2, 0.35, 0.7, true)
-	mat_hex_enemy = _make_mat(Color("#fb7185", 0.42), 0.2, 0.35, 0.45, true)
-	mat_hex_valid = _make_mat(Color("#38bdf8", 0.82), 0.1, 0.3, 1.3, true)
+	mat_hex_player = _make_mat(Color("#f59e0b", 0.62), 0.2, 0.35, 0.8, true)
+	mat_hex_enemy = _make_mat(Color("#ef4444", 0.48), 0.2, 0.35, 0.55, true)
+	mat_hex_valid = _make_mat(Color("#38bdf8", 0.85), 0.1, 0.3, 1.4, true)
 	mat_hex_hover = _make_mat(Color("#facc15", 0.95), 0.1, 0.2, 2.2, true)
-	mat_hl_sell_idle = _make_mat(Color("#ef4444", 0.24), 0.0, 0.5, 0.5, true)
-	mat_hl_sell_hover = _make_mat(Color("#ef4444", 0.65), 0.0, 0.3, 1.8, true)
+	mat_hl_sell_idle = _make_mat(Color("#ef4444", 0.28), 0.0, 0.5, 0.5, true)
+	mat_hl_sell_hover = _make_mat(Color("#ef4444", 0.70), 0.0, 0.3, 1.8, true)
 
-	# 1. Gramado de autódromo em faixas
-	for i in range(-10, 11):
-		var m := mat_grass_a if (i % 2 == 0) else mat_grass_b
-		_add_3d_box(track_root, Vector3(2.2, 0.2, 34.0), Vector3(i * 2.2, -0.22, 1.0), m, false)
+	# 1. Deserto Mad Max (areia avermelhada de cânion!)
+	_add_3d_box(track_root, Vector3(48.0, 0.2, 38.0), Vector3(0.0, -0.22, 1.0), mat_sand, false)
 
-	# 2. Asfalto principal da pista (envolve todo o grid hexagonal 7x6)
+	# 2. Asfalto rachado do deserto com normal map PBR
 	_add_3d_box(track_root, Vector3(15.8, 0.18, 10.2), Vector3(0.0, -0.09, 0.0), mat_asphalt, false)
 
-	# 3. Zebras 3D elevadas nas laterais esquerda e direita da pista
-	var curb_seg: float = 0.85
-	for i in range(12):
-		var cm := mat_red if (i % 2 == 0) else mat_white
-		var cz: float = -5.1 + (i + 0.5) * curb_seg
-		_add_3d_box(track_root, Vector3(0.38, 0.11, curb_seg), Vector3(-7.9, 0.04, cz), cm, true)
-		_add_3d_box(track_root, Vector3(0.38, 0.11, curb_seg), Vector3(7.9, 0.04, cz), cm, true)
+	# 3. Bordas com faixas de alerta (Hazard Stripes) enferrujadas nas laterais
+	_add_3d_box(track_root, Vector3(0.42, 0.12, 10.2), Vector3(-7.9, 0.04, 0.0), mat_hazard, true)
+	_add_3d_box(track_root, Vector3(0.42, 0.12, 10.2), Vector3(7.9, 0.04, 0.0), mat_hazard, true)
 
-	# 4. Barreira de pneus 3D + Guardrail + Postes no fundo (topo da pista)
+	# 4. Barreira de pneus + Barricada de aço enferrujado + Barris em chamas Mad Max!
 	var tire_mesh := CylinderMesh.new()
 	tire_mesh.top_radius = 0.26
 	tire_mesh.bottom_radius = 0.26
@@ -212,30 +223,51 @@ func _build_hex_racetrack_3d() -> void:
 		tm.material_override = mat_black if (i % 4 != 0) else mat_red
 		tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		track_root.add_child(tm)
-	_add_3d_box(track_root, Vector3(16.6, 0.22, 0.14), Vector3(0.0, 0.32, -5.92), mat_rail, true)
+	_add_3d_box(track_root, Vector3(16.6, 0.28, 0.16), Vector3(0.0, 0.34, -5.92), mat_rust, true)
 
-	for px in [-6.4, 0.0, 6.4]:
-		_add_3d_box(track_root, Vector3(0.14, 2.3, 0.14), Vector3(px, 1.15, -6.2), mat_wall, true)
-		_add_3d_box(track_root, Vector3(0.75, 0.12, 0.26), Vector3(px, 2.3, -5.95), _make_mat(Color("#fef9c3"), 0.0, 0.2, 2.5), false)
+	# Barris de óleo em chamas nos 4 cantos da arena!
+	var barrel_mesh := CylinderMesh.new()
+	barrel_mesh.top_radius = 0.28
+	barrel_mesh.bottom_radius = 0.28
+	barrel_mesh.height = 0.72
+	barrel_mesh.radial_segments = 10
+	var fire_cone := CylinderMesh.new()
+	fire_cone.top_radius = 0.02
+	fire_cone.bottom_radius = 0.24
+	fire_cone.height = 0.68
+	fire_cone.radial_segments = 8
+	var mat_b_fire := _make_mat(Color("#f97316"), 0.0, 0.2, 3.2, true)
+	mat_b_fire.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	for bp in [Vector3(-8.6, 0.36, -5.1), Vector3(8.6, 0.36, -5.1), Vector3(-8.6, 0.36, 4.4), Vector3(8.6, 0.36, 4.4)]:
+		var bm := MeshInstance3D.new()
+		bm.mesh = barrel_mesh
+		bm.position = bp
+		bm.material_override = mat_rust
+		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		track_root.add_child(bm)
+		var fm := MeshInstance3D.new()
+		fm.mesh = fire_cone
+		fm.position = bp + Vector3(0, 0.65, 0)
+		fm.material_override = mat_b_fire
+		track_root.add_child(fm)
 
-	# 4B. Pórtico de Largada F1 com 5 luzes (vermelho na preparação -> verde na largada!)
+	# 4B. Pórtico de Largada em aço enferrujado com 5 luzes
 	mat_light_red = _make_mat(Color("#ef4444"), 0.1, 0.2, 2.8)
 	mat_light_green = _make_mat(Color("#22c55e"), 0.1, 0.2, 3.2)
-	_add_3d_box(track_root, Vector3(0.22, 2.6, 0.22), Vector3(-8.25, 1.3, 0.0), mat_wall, true)
-	_add_3d_box(track_root, Vector3(0.22, 2.6, 0.22), Vector3(8.25, 1.3, 0.0), mat_wall, true)
-	_add_3d_box(track_root, Vector3(16.7, 0.26, 0.34), Vector3(0.0, 2.55, 0.0), _make_mat(Color("#0f172a"), 0.4, 0.4), true)
+	_add_3d_box(track_root, Vector3(0.24, 2.6, 0.24), Vector3(-8.25, 1.3, 0.0), mat_rust, true)
+	_add_3d_box(track_root, Vector3(0.24, 2.6, 0.24), Vector3(8.25, 1.3, 0.0), mat_rust, true)
+	_add_3d_box(track_root, Vector3(16.7, 0.28, 0.36), Vector3(0.0, 2.55, 0.0), mat_rust, true)
 	gantry_lights.clear()
 	for li in range(5):
 		var lx: float = -2.0 + li * 1.0
-		var light_box := _add_3d_box(track_root, Vector3(0.38, 0.22, 0.40), Vector3(lx, 2.48, 0.0), mat_light_red, false)
+		var light_box := _add_3d_box(track_root, Vector3(0.38, 0.22, 0.42), Vector3(lx, 2.48, 0.0), mat_light_red, false)
 		gantry_lights.append(light_box)
 
-	# 4C. Arquibancada 3D limpa ao fundo (estática para visual calmo e máxima performance)
-	var mat_stand := _make_mat(Color("#1e293b"), 0.2, 0.75)
+	# 4C. Arquibancada de sucata/aço ao fundo
 	for tier in range(3):
 		var tz: float = -7.0 - tier * 0.78
 		var ty: float = 0.38 + tier * 0.46
-		_add_3d_box(track_root, Vector3(15.2, 0.35, 0.74), Vector3(0.0, ty, tz), mat_stand, false)
+		_add_3d_box(track_root, Vector3(15.2, 0.35, 0.74), Vector3(0.0, ty, tz), mat_rust, false)
 
 	# 5. Linha de Chegada Quadriculada horizontal dividindo Adversário (rows 0-2) e Jogador (rows 3-5)!
 	var sq: float = 0.36
@@ -591,12 +623,12 @@ func sync_3d_scene(dt: float) -> void:
 
 	sell_highlight.material_override = mat_hl_sell_hover if (hover_sell and is_dragging) else mat_hl_sell_idle
 
-	# 2. Sincroniza modelos 3D dos carros
+	# 2. Sincroniza modelos 3D dos carros (inclui carros em animação de destruição!)
 	var active_uids: Dictionary = {}
 	var track_units: Array = []
 	if engine_ref.phase == "combat" or engine_ref.phase == "round_end":
 		for u in engine_ref.combat_units:
-			if u["alive"]:
+			if u["alive"] or u.get("death_anim", 0.0) > 0.0:
 				track_units.append(u)
 	else:
 		track_units.append_array(engine_ref.enemy_board)
@@ -625,7 +657,10 @@ func sync_3d_scene(dt: float) -> void:
 			u["jump_height"],
 			u.get("attack_anim", 0.0),
 			u.get("cast_anim", 0.0),
-			u["range"] <= 1
+			u["range"] <= 1,
+			u.get("wheelie_anim", 0.0),
+			u.get("spin_anim", 0.0),
+			u.get("death_anim", 0.0)
 		)
 
 	for i in range(GameData.BENCH_SIZE):
