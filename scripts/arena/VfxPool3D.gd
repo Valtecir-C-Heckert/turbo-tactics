@@ -1,10 +1,11 @@
 class_name VfxPool3D
 extends Node3D
 
-## Sistema de VFX 3D de alta performance e visual limpo:
-## - ZERO queue_free() / new() por frame!
-## - MultiMeshInstance3D para partículas e marcas de pneu (1 draw call cada!).
-## - Pools pré-alocados de nós 3D suaves com Blend Mode Aditivo para habilidades nítidas e bonitas.
+## Sistema de VFX 3D artístico de alta performance:
+## - Partículas billboard suaves (vfx_soft_puff.png) em MultiMeshInstance3D (1 draw call).
+## - Decals texturizados orgânicos no asfalto (óleo respingado, anel de fogo, holograma Pit-Stop, onda elétrica).
+## - Plumas de fogo e plasma em planos cruzados (crossed quads) com blend aditivo.
+## - Zero queue_free()/new() por frame.
 
 const MAX_PARTICLES: int = 240
 const MAX_TRACKS: int = 160
@@ -17,16 +18,30 @@ const MAX_SCORCHES: int = 12
 var _mm_particles: MultiMesh
 var _mm_tracks: MultiMesh
 
-var _shockwave_pool: Array[Dictionary] = [] # {node: MeshInstance3D, mat: StandardMaterial3D}
-var _proj_pool: Array[Dictionary] = [] # {root: Node3D, bolt: MeshInstance3D, rocket: Node3D, flame: Node3D, blade: MeshInstance3D, gravel: MeshInstance3D, mat_bolt: StandardMaterial3D}
-var _hazard_pool: Array[Dictionary] = [] # {root: Node3D, fire: Node3D, oil: Node3D, pit: Node3D, smoke: Node3D}
-var _hook_pool: Array[Dictionary] = [] # {root: Node3D, cable: MeshInstance3D, claw: Node3D}
+var _shockwave_pool: Array[Dictionary] = []
+var _proj_pool: Array[Dictionary] = []
+var _hazard_pool: Array[Dictionary] = []
+var _hook_pool: Array[Dictionary] = []
 var _scorch_pool: Array[MeshInstance3D] = []
+
+var _tex_puff: Texture2D
+var _tex_fire_ring: Texture2D
+var _tex_oil: Texture2D
+var _tex_pit: Texture2D
+var _tex_shock: Texture2D
+var _tex_flame_jet: Texture2D
 
 var _clock: float = 0.0
 
 
 func _ready() -> void:
+	_tex_puff = load("res://assets/textures/vfx_soft_puff.png")
+	_tex_fire_ring = load("res://assets/textures/vfx_fire_ring.png")
+	_tex_oil = load("res://assets/textures/vfx_oil_splat.png")
+	_tex_pit = load("res://assets/textures/vfx_pit_holo.png")
+	_tex_shock = load("res://assets/textures/vfx_shockwave.png")
+	_tex_flame_jet = load("res://assets/textures/vfx_flame_jet.png")
+
 	_init_multimeshes()
 	_init_shockwave_pool()
 	_init_projectile_pool()
@@ -35,25 +50,29 @@ func _ready() -> void:
 	_init_scorch_pool()
 
 
-func _make_mat(col: Color, additive: bool = false, emission: float = 0.0, alpha: bool = false, roughness: float = 0.35, metallic: float = 0.1) -> StandardMaterial3D:
+func _make_tex_vfx_mat(tex: Texture2D, tint: Color, additive: bool = true, double_sided: bool = true) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.roughness = roughness
-	m.metallic = metallic
-	if emission > 0.0:
-		m.emission_enabled = true
-		m.emission = col
-		m.emission_energy_multiplier = emission
-	if alpha or additive:
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = tex
+	m.albedo_color = tint
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.no_depth_test = false
 	if additive:
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if double_sided:
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
 
+func _make_flat_quad(size_xz: float) -> QuadMesh:
+	var q := QuadMesh.new()
+	q.size = Vector2(size_xz, size_xz)
+	q.orientation = PlaneMesh.FACE_Y
+	return q
+
+
 func _init_multimeshes() -> void:
-	# 1. Partículas suaves (SphereMesh com cor por instância, 1 draw call!)
+	# 1. Partículas suaves em sprites billboard (fumaça/faíscas/brasas reais!)
 	var p_mmi := MultiMeshInstance3D.new()
 	_mm_particles = MultiMesh.new()
 	_mm_particles.transform_format = MultiMesh.TRANSFORM_3D
@@ -61,24 +80,24 @@ func _init_multimeshes() -> void:
 	_mm_particles.instance_count = MAX_PARTICLES
 	_mm_particles.visible_instance_count = 0
 
-	var p_mesh := SphereMesh.new()
-	p_mesh.radius = 0.10
-	p_mesh.height = 0.20
-	p_mesh.radial_segments = 8
-	p_mesh.rings = 4
-	_mm_particles.mesh = p_mesh
+	var p_quad := QuadMesh.new()
+	p_quad.size = Vector2(0.42, 0.42)
+	_mm_particles.mesh = p_quad
 
 	var p_mat := StandardMaterial3D.new()
+	p_mat.albedo_texture = _tex_puff
 	p_mat.vertex_color_use_as_albedo = true
 	p_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	p_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	p_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	p_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	p_mat.billboard_keep_scale = true
 	p_mmi.material_override = p_mat
 	p_mmi.multimesh = _mm_particles
 	p_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(p_mmi)
 
-	# 2. Marcas de pneu no asfalto (1 draw call!)
+	# 2. Marcas de pneu no asfalto
 	var t_mmi := MultiMeshInstance3D.new()
 	_mm_tracks = MultiMesh.new()
 	_mm_tracks.transform_format = MultiMesh.TRANSFORM_3D
@@ -87,7 +106,7 @@ func _init_multimeshes() -> void:
 	_mm_tracks.visible_instance_count = 0
 
 	var t_mesh := BoxMesh.new()
-	t_mesh.size = Vector3(1.0, 0.01, 0.14)
+	t_mesh.size = Vector3(1.0, 0.008, 0.14)
 	_mm_tracks.mesh = t_mesh
 
 	var t_mat := StandardMaterial3D.new()
@@ -101,15 +120,11 @@ func _init_multimeshes() -> void:
 
 
 func _init_shockwave_pool() -> void:
-	var tor := TorusMesh.new()
-	tor.inner_radius = 0.86
-	tor.outer_radius = 1.0
-	tor.rings = 24
-	tor.ring_segments = 10
+	var q := _make_flat_quad(2.0)
 	for i in range(MAX_SHOCKWAVES):
 		var mi := MeshInstance3D.new()
-		mi.mesh = tor
-		var mat := _make_mat(Color("#38bdf8"), true, 2.2)
+		mi.mesh = q
+		var mat := _make_tex_vfx_mat(_tex_shock, Color("#38bdf8"), true, true)
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
@@ -117,72 +132,73 @@ func _init_shockwave_pool() -> void:
 		_shockwave_pool.append({"node": mi, "mat": mat})
 
 
-func _init_projectile_pool() -> void:
-	var cap_bolt := CapsuleMesh.new()
-	cap_bolt.radius = 0.07
-	cap_bolt.height = 0.42
+func _make_crossed_plume(length: float, width: float, mat: StandardMaterial3D) -> Node3D:
+	# Dois planos cruzados (horizontal + vertical) com textura de jato de fogo/plasma!
+	var holder := Node3D.new()
+	var qh := QuadMesh.new()
+	qh.size = Vector2(length, width)
+	qh.orientation = PlaneMesh.FACE_Y
+	var mh := MeshInstance3D.new()
+	mh.mesh = qh
+	mh.material_override = mat
+	mh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(mh)
 
-	var mat_rocket_body := _make_mat(Color("#f8fafc"), false, 0.2, false, 0.25, 0.4)
-	var mat_rocket_tip := _make_mat(Color("#ef4444"), false, 1.0, false, 0.3, 0.2)
-	var mat_rocket_fire := _make_mat(Color("#facc15"), true, 3.0)
-	var mat_flame_outer := _make_mat(Color("#f97316", 0.85), true, 2.6)
-	var mat_flame_core := _make_mat(Color("#fef08a"), true, 3.2)
-	var mat_blade := _make_mat(Color("#06b6d4"), true, 2.8)
-	var mat_gravel := _make_mat(Color("#a8a29e"), false, 0.0, false, 0.9, 0.05)
+	var qv := QuadMesh.new()
+	qv.size = Vector2(length, width)
+	qv.orientation = PlaneMesh.FACE_Z
+	var mv := MeshInstance3D.new()
+	mv.mesh = qv
+	mv.material_override = mat
+	mv.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(mv)
+	return holder
+
+
+func _init_projectile_pool() -> void:
+	var mat_rocket_body := StandardMaterial3D.new()
+	mat_rocket_body.albedo_color = Color("#cbd5e1")
+	mat_rocket_body.metallic = 0.75
+	mat_rocket_body.roughness = 0.3
+	var mat_rocket_tip := StandardMaterial3D.new()
+	mat_rocket_tip.albedo_color = Color("#dc2626")
+	mat_rocket_tip.roughness = 0.35
+
+	var mat_flame_plume := _make_tex_vfx_mat(_tex_flame_jet, Color(1.3, 1.0, 0.8, 1.0), true, true)
+	var mat_blade_plume := _make_tex_vfx_mat(_tex_flame_jet, Color(0.25, 1.1, 1.45, 1.0), true, true)
+	var mat_gravel := StandardMaterial3D.new()
+	mat_gravel.albedo_color = Color("#78716c")
+	mat_gravel.roughness = 0.92
 
 	var cyl_r := CylinderMesh.new()
-	cyl_r.top_radius = 0.08
-	cyl_r.bottom_radius = 0.08
-	cyl_r.height = 0.46
+	cyl_r.top_radius = 0.065
+	cyl_r.bottom_radius = 0.065
+	cyl_r.height = 0.44
 	cyl_r.radial_segments = 10
 
 	var cone_r := CylinderMesh.new()
 	cone_r.top_radius = 0.005
-	cone_r.bottom_radius = 0.085
-	cone_r.height = 0.20
+	cone_r.bottom_radius = 0.07
+	cone_r.height = 0.18
 	cone_r.radial_segments = 10
 
-	var cone_fire := CylinderMesh.new()
-	cone_fire.top_radius = 0.005
-	cone_fire.bottom_radius = 0.08
-	cone_fire.height = 0.34
-	cone_fire.radial_segments = 8
-
-	var cap_flame_o := CapsuleMesh.new()
-	cap_flame_o.radius = 0.22
-	cap_flame_o.height = 1.10
-
-	var cap_flame_i := CapsuleMesh.new()
-	cap_flame_i.radius = 0.12
-	cap_flame_i.height = 0.78
-
-	var tor_blade := TorusMesh.new()
-	tor_blade.inner_radius = 0.22
-	tor_blade.outer_radius = 0.36
-	tor_blade.rings = 16
-	tor_blade.ring_segments = 6
-
 	var sph_gravel := SphereMesh.new()
-	sph_gravel.radius = 0.11
-	sph_gravel.height = 0.22
-	sph_gravel.radial_segments = 8
-	sph_gravel.rings = 5
+	sph_gravel.radius = 0.09
+	sph_gravel.height = 0.18
+	sph_gravel.radial_segments = 7
+	sph_gravel.rings = 4
 
 	for i in range(MAX_PROJECTILES):
 		var root := Node3D.new()
 		root.visible = false
 		add_child(root)
 
-		# 1. Disparo padrão suave (CapsuleMesh aditiva)
-		var bolt := MeshInstance3D.new()
-		bolt.mesh = cap_bolt
-		bolt.rotation_degrees = Vector3(0, 0, 90)
-		var mat_bolt := _make_mat(Color("#38bdf8"), true, 2.4)
-		bolt.material_override = mat_bolt
-		bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# 1. Traçante luminoso suave (disparo básico)
+		var mat_bolt := _make_tex_vfx_mat(_tex_flame_jet, Color("#fbbf24"), true, true)
+		var bolt := _make_crossed_plume(0.65, 0.24, mat_bolt)
 		root.add_child(bolt)
 
-		# 2. Míssil 3D esculpido (Interceptor V12)
+		# 2. Míssil 3D com pluma de fogo texturizada (Interceptor V12)
 		var rocket := Node3D.new()
 		var rb := MeshInstance3D.new()
 		rb.mesh = cyl_r
@@ -191,42 +207,24 @@ func _init_projectile_pool() -> void:
 		rocket.add_child(rb)
 		var rt := MeshInstance3D.new()
 		rt.mesh = cone_r
-		rt.position = Vector3(0.32, 0, 0)
+		rt.position = Vector3(0.30, 0, 0)
 		rt.rotation_degrees = Vector3(0, 0, -90)
 		rt.material_override = mat_rocket_tip
 		rocket.add_child(rt)
-		var rf := MeshInstance3D.new()
-		rf.mesh = cone_fire
-		rf.position = Vector3(-0.38, 0, 0)
-		rf.rotation_degrees = Vector3(0, 0, 90)
-		rf.material_override = mat_rocket_fire
-		rocket.add_child(rf)
+		var r_plume := _make_crossed_plume(0.75, 0.34, mat_flame_plume)
+		r_plume.position = Vector3(-0.55, 0, 0)
+		rocket.add_child(r_plume)
 		root.add_child(rocket)
 
-		# 3. Jato de Fogo suave (Camaro Dragster)
-		var flame := Node3D.new()
-		var fo := MeshInstance3D.new()
-		fo.mesh = cap_flame_o
-		fo.rotation_degrees = Vector3(0, 0, 90)
-		fo.material_override = mat_flame_outer
-		flame.add_child(fo)
-		var fi := MeshInstance3D.new()
-		fi.mesh = cap_flame_i
-		fi.position = Vector3(0.10, 0, 0)
-		fi.rotation_degrees = Vector3(0, 0, 90)
-		fi.material_override = mat_flame_core
-		flame.add_child(fi)
+		# 3. Torrente Lança-Chamas V8 (Camaro Dragster)
+		var flame := _make_crossed_plume(1.75, 0.78, mat_flame_plume)
 		root.add_child(flame)
 
-		# 4. Lâmina supersônica ciano (F1 Monoposto)
-		var blade := MeshInstance3D.new()
-		blade.mesh = tor_blade
-		blade.scale = Vector3(1.1, 0.25, 1.35)
-		blade.material_override = mat_blade
-		blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# 4. Lâmina Supersônica DRS (F1 Monoposto)
+		var blade := _make_crossed_plume(1.35, 0.62, mat_blade_plume)
 		root.add_child(blade)
 
-		# 5. Cascalho (Lancer Evo)
+		# 5. Estilhaço de sucata (Lancer Evo)
 		var gravel := MeshInstance3D.new()
 		gravel.mesh = sph_gravel
 		gravel.material_override = mat_gravel
@@ -244,108 +242,53 @@ func _init_projectile_pool() -> void:
 
 
 func _init_hazard_pool() -> void:
-	var disc := CylinderMesh.new()
-	disc.top_radius = 1.0
-	disc.bottom_radius = 1.0
-	disc.height = 0.03
-	disc.radial_segments = 24
-
-	var ring_m := TorusMesh.new()
-	ring_m.inner_radius = 0.90
-	ring_m.outer_radius = 1.0
-	ring_m.rings = 24
-	ring_m.ring_segments = 8
-
-	var flame_cone := CylinderMesh.new()
-	flame_cone.top_radius = 0.01
-	flame_cone.bottom_radius = 0.16
-	flame_cone.height = 0.48
-	flame_cone.radial_segments = 8
-
-	var mat_fire_base := _make_mat(Color("#ea580c", 0.35), true, 1.8)
-	var mat_fire_ring := _make_mat(Color("#facc15", 0.85), true, 2.4)
-	var mat_fire_cone := _make_mat(Color("#f97316", 0.85), true, 2.5)
-	var mat_oil := _make_mat(Color("#090612", 0.92), false, 0.05, true, 0.08, 0.85)
-	var mat_oil_rim := _make_mat(Color("#9333ea", 0.55), true, 1.4)
-	var mat_pit_base := _make_mat(Color("#22c55e", 0.22), true, 1.2)
-	var mat_pit_ring := _make_mat(Color("#4ade80", 0.88), true, 2.4)
-	var mat_smoke := _make_mat(Color("#cbd5e1", 0.20), false, 0.0, true, 0.95, 0.0)
-
-	var smoke_sph := SphereMesh.new()
-	smoke_sph.radius = 0.85
-	smoke_sph.height = 0.9
+	var flat_q := _make_flat_quad(2.0)
+	var mat_fire_ring := _make_tex_vfx_mat(_tex_fire_ring, Color(1.2, 1.0, 0.85, 0.95), true, true)
+	var mat_fire_plume := _make_tex_vfx_mat(_tex_flame_jet, Color(1.2, 0.95, 0.8, 0.85), true, true)
+	var mat_oil := _make_tex_vfx_mat(_tex_oil, Color(1.0, 1.0, 1.0, 0.96), false, true)
+	var mat_pit := _make_tex_vfx_mat(_tex_pit, Color(0.9, 1.25, 0.95, 0.92), true, true)
+	var mat_smoke := _make_tex_vfx_mat(_tex_puff, Color(0.75, 0.72, 0.68, 0.42), false, true)
 
 	for i in range(MAX_HAZARDS):
 		var root := Node3D.new()
 		root.visible = false
 		add_child(root)
 
-		# FOGO (Supra MK4): anel luminoso + 5 chamas suaves
+		# FOGO (Supra MK4): decal pictórico de anel de fogo + plumas verticais suaves
 		var fire := Node3D.new()
-		var fb := MeshInstance3D.new()
-		fb.mesh = disc
-		fb.material_override = mat_fire_base
-		fire.add_child(fb)
-		var fr := MeshInstance3D.new()
-		fr.mesh = ring_m
-		fr.position.y = 0.04
-		fr.material_override = mat_fire_ring
-		fire.add_child(fr)
-		for k in range(5):
-			var ang: float = k * (TAU / 5.0)
-			var fc := MeshInstance3D.new()
-			fc.mesh = flame_cone
-			fc.position = Vector3(cos(ang) * 0.48, 0.24, sin(ang) * 0.48)
-			fc.material_override = mat_fire_cone
-			fire.add_child(fc)
+		var f_ground := MeshInstance3D.new()
+		f_ground.mesh = flat_q
+		f_ground.material_override = mat_fire_ring
+		f_ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fire.add_child(f_ground)
+		for k in range(4):
+			var ang: float = k * (TAU / 4.0)
+			var f_vert := _make_crossed_plume(0.65, 0.45, mat_fire_plume)
+			f_vert.rotation_degrees = Vector3(0, rad_to_deg(ang), 90)
+			f_vert.position = Vector3(cos(ang) * 0.46, 0.30, sin(ang) * 0.46)
+			fire.add_child(f_vert)
 		root.add_child(fire)
 
-		# ÓLEO (Opala SS): disco brilhoso escuro + aro iridescente
-		var oil := Node3D.new()
-		var ob := MeshInstance3D.new()
-		ob.mesh = disc
-		ob.material_override = mat_oil
-		oil.add_child(ob)
-		var oring := MeshInstance3D.new()
-		oring.mesh = ring_m
-		oring.position.y = 0.03
-		oring.material_override = mat_oil_rim
-		oil.add_child(oring)
+		# ÓLEO (Opala SS): mancha orgânica respingada com reflexo iridescente
+		var oil := MeshInstance3D.new()
+		oil.mesh = flat_q
+		oil.material_override = mat_oil
+		oil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(oil)
 
-		# PIT-STOP (Kombi Oficina): anel verde holográfico + cruz suave flutuante
-		var pit := Node3D.new()
-		var pb := MeshInstance3D.new()
-		pb.mesh = disc
-		pb.material_override = mat_pit_base
-		pit.add_child(pb)
-		var pr := MeshInstance3D.new()
-		pr.mesh = ring_m
-		pr.position.y = 0.04
-		pr.material_override = mat_pit_ring
-		pit.add_child(pr)
-		var cross := Node3D.new()
-		cross.position.y = 0.55
-		var c1 := MeshInstance3D.new()
-		var cb1 := BoxMesh.new()
-		cb1.size = Vector3(0.45, 0.12, 0.12)
-		c1.mesh = cb1
-		c1.material_override = mat_pit_ring
-		cross.add_child(c1)
-		var c2 := MeshInstance3D.new()
-		var cb2 := BoxMesh.new()
-		cb2.size = Vector3(0.12, 0.45, 0.12)
-		c2.mesh = cb2
-		c2.material_override = mat_pit_ring
-		cross.add_child(c2)
-		pit.add_child(cross)
+		# PIT-STOP (Kombi Oficina): plataforma holográfica tática verde
+		var pit := MeshInstance3D.new()
+		pit.mesh = flat_q
+		pit.material_override = mat_pit
+		pit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(pit)
 
-		# FUMAÇA (Skyline R34): domo translúcido suave
+		# FUMAÇA (Skyline R34): nuvem macia texturizada
 		var smoke := MeshInstance3D.new()
-		smoke.mesh = smoke_sph
-		smoke.position.y = 0.28
+		smoke.mesh = flat_q
+		smoke.position.y = 0.22
 		smoke.material_override = mat_smoke
+		smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(smoke)
 
 		_hazard_pool.append({
@@ -353,19 +296,27 @@ func _init_hazard_pool() -> void:
 			"fire": fire,
 			"oil": oil,
 			"pit": pit,
-			"pit_cross": cross,
 			"smoke": smoke,
 		})
 
 
 func _init_hook_pool() -> void:
 	var cable_m := CylinderMesh.new()
-	cable_m.top_radius = 0.045
-	cable_m.bottom_radius = 0.045
+	cable_m.top_radius = 0.04
+	cable_m.bottom_radius = 0.04
 	cable_m.height = 1.0
 	cable_m.radial_segments = 8
-	var mat_cable := _make_mat(Color("#facc15"), false, 1.4, false, 0.2, 0.8)
-	var mat_claw := _make_mat(Color("#f59e0b"), false, 1.8, false, 0.2, 0.8)
+	var mat_cable := StandardMaterial3D.new()
+	mat_cable.albedo_color = Color("#d6d3d1")
+	mat_cable.metallic = 0.9
+	mat_cable.roughness = 0.25
+	var mat_claw := StandardMaterial3D.new()
+	mat_claw.albedo_color = Color("#f59e0b")
+	mat_claw.metallic = 0.85
+	mat_claw.roughness = 0.25
+	mat_claw.emission_enabled = true
+	mat_claw.emission = Color("#f59e0b")
+	mat_claw.emission_energy_multiplier = 1.2
 
 	for i in range(MAX_HOOKS):
 		var root := Node3D.new()
@@ -379,10 +330,13 @@ func _init_hook_pool() -> void:
 		root.add_child(cable)
 
 		var claw := MeshInstance3D.new()
-		var tor := TorusMesh.new()
-		tor.inner_radius = 0.14
-		tor.outer_radius = 0.22
-		claw.mesh = tor
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.01
+		cone.bottom_radius = 0.14
+		cone.height = 0.34
+		cone.radial_segments = 6
+		claw.mesh = cone
+		claw.rotation_degrees = Vector3(0, 0, -90)
 		claw.material_override = mat_claw
 		root.add_child(claw)
 
@@ -390,15 +344,11 @@ func _init_hook_pool() -> void:
 
 
 func _init_scorch_pool() -> void:
-	var disc := CylinderMesh.new()
-	disc.top_radius = 1.0
-	disc.bottom_radius = 1.0
-	disc.height = 0.02
-	disc.radial_segments = 16
-	var mat := _make_mat(Color(0.03, 0.02, 0.02, 0.72), false, 0.0, true, 0.98, 0.0)
+	var q := _make_flat_quad(2.0)
+	var mat := _make_tex_vfx_mat(_tex_puff, Color(0.05, 0.04, 0.04, 0.78), false, true)
 	for i in range(MAX_SCORCHES):
 		var mi := MeshInstance3D.new()
-		mi.mesh = disc
+		mi.mesh = q
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
@@ -409,18 +359,17 @@ func _init_scorch_pool() -> void:
 func sync_from_engine(engine_ref: Variant, px_to_3d: float, dt: float) -> void:
 	_clock += dt
 
-	# 1. Partículas via MultiMesh (1 draw call!)
+	# 1. Partículas billboard suaves (MultiMesh)
 	var p_count: int = mini(engine_ref.particles.size(), MAX_PARTICLES)
 	_mm_particles.visible_instance_count = p_count
 	for i in range(p_count):
 		var pt: Dictionary = engine_ref.particles[i]
-		var p3 := Vector3(pt["pos"].x * px_to_3d, 0.28 + (1.0 - pt["alpha"]) * 0.65, pt["pos"].y * px_to_3d)
-		var sc: float = clampf(pt["size"] * 0.28 * pt["alpha"], 0.15, 2.2)
-		var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * sc), p3)
-		_mm_particles.set_instance_transform(i, xf)
-		_mm_particles.set_instance_color(i, Color(pt["color"], pt["alpha"]))
+		var p3 := Vector3(pt["pos"].x * px_to_3d, 0.26 + (1.0 - pt["alpha"]) * 0.75, pt["pos"].y * px_to_3d)
+		var sc: float = clampf(pt["size"] * 0.36 * (0.45 + 0.55 * pt["alpha"]), 0.25, 2.5)
+		_mm_particles.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * sc), p3))
+		_mm_particles.set_instance_color(i, Color(pt["color"], pt["alpha"] * 0.9))
 
-	# 2. Marcas de pneu via MultiMesh (1 draw call!)
+	# 2. Marcas de pneu (MultiMesh)
 	var t_count: int = mini(engine_ref.tire_tracks.size(), MAX_TRACKS)
 	_mm_tracks.visible_instance_count = t_count
 	for i in range(t_count):
@@ -433,31 +382,30 @@ func sync_from_engine(engine_ref: Variant, px_to_3d: float, dt: float) -> void:
 		_mm_tracks.set_instance_transform(i, Transform3D(basis, (a3 + b3) * 0.5))
 		_mm_tracks.set_instance_color(i, Color(0.03, 0.04, 0.06, tr["alpha"]))
 
-	# 3. Ondas de choque (Pool)
+	# 3. Ondas de choque texturizadas
 	for i in range(MAX_SHOCKWAVES):
 		var entry: Dictionary = _shockwave_pool[i]
 		if i < engine_ref.shockwaves.size():
 			var sw: Dictionary = engine_ref.shockwaves[i]
-			var r3: float = maxf(0.18, sw["radius"] * px_to_3d)
+			var r3: float = maxf(0.25, sw["radius"] * px_to_3d)
 			var n: MeshInstance3D = entry["node"]
 			n.visible = true
-			n.position = Vector3(sw["pos"].x * px_to_3d, 0.12, sw["pos"].y * px_to_3d)
-			n.scale = Vector3(r3, 0.5, r3)
+			n.position = Vector3(sw["pos"].x * px_to_3d, 0.07, sw["pos"].y * px_to_3d)
+			n.scale = Vector3(r3, 1.0, r3)
+			n.rotation.y = _clock * 2.5
 			var m: StandardMaterial3D = entry["mat"]
-			m.albedo_color = Color(sw["color"], sw["alpha"])
-			m.emission = sw["color"]
-			m.emission_energy_multiplier = 2.4 * sw["alpha"]
+			m.albedo_color = Color(sw["color"].r * 1.3, sw["color"].g * 1.3, sw["color"].b * 1.3, sw["alpha"])
 		else:
 			entry["node"].visible = false
 
-	# 4. Projéteis esculpidos (Pool)
+	# 4. Projéteis com plumas texturizadas
 	for i in range(MAX_PROJECTILES):
 		var pe: Dictionary = _proj_pool[i]
 		if i < engine_ref.projectiles.size():
 			var prj: Dictionary = engine_ref.projectiles[i]
 			var root: Node3D = pe["root"]
 			root.visible = true
-			root.position = Vector3(prj["pos"].x * px_to_3d, 0.40, prj["pos"].y * px_to_3d)
+			root.position = Vector3(prj["pos"].x * px_to_3d, 0.42, prj["pos"].y * px_to_3d)
 			root.rotation.y = -atan2(prj["vel"].y, prj["vel"].x)
 
 			var style: String = prj.get("style", "bolt")
@@ -468,11 +416,10 @@ func sync_from_engine(engine_ref: Variant, px_to_3d: float, dt: float) -> void:
 			pe["gravel"].visible = (style == "gravel")
 			if style == "bolt":
 				pe["mat_bolt"].albedo_color = prj["color"]
-				pe["mat_bolt"].emission = prj["color"]
 		else:
 			pe["root"].visible = false
 
-	# 5. Hazards na pista (Pool)
+	# 5. Hazards orgânicos texturizados na pista
 	for i in range(MAX_HAZARDS):
 		var he: Dictionary = _hazard_pool[i]
 		if i < engine_ref.hazards.size():
@@ -480,7 +427,7 @@ func sync_from_engine(engine_ref: Variant, px_to_3d: float, dt: float) -> void:
 			var root: Node3D = he["root"]
 			var r3: float = hz["radius"] * px_to_3d
 			root.visible = true
-			root.position = Vector3(hz["pos"].x * px_to_3d, 0.03, hz["pos"].y * px_to_3d)
+			root.position = Vector3(hz["pos"].x * px_to_3d, 0.04, hz["pos"].y * px_to_3d)
 			root.scale = Vector3(r3, 1.0, r3)
 			var htype: String = hz["type"]
 			he["fire"].visible = (htype == "fire")
@@ -488,19 +435,19 @@ func sync_from_engine(engine_ref: Variant, px_to_3d: float, dt: float) -> void:
 			he["pit"].visible = (htype == "pit_stop")
 			he["smoke"].visible = (htype == "smoke")
 			if htype == "fire":
-				he["fire"].rotation.y = _clock * 1.2
+				he["fire"].rotation.y = _clock * 0.9
 			elif htype == "pit_stop":
-				he["pit_cross"].rotation.y = _clock * 2.0
+				he["pit"].rotation.y = _clock * 1.1
 		else:
 			he["root"].visible = false
 
-	# 6. Correntes do Gancho de Reboque (Pool)
+	# 6. Cabo e arpão metálico do Guincho
 	for i in range(MAX_HOOKS):
 		var hke: Dictionary = _hook_pool[i]
 		if i < engine_ref.hook_lines.size():
 			var hk: Dictionary = engine_ref.hook_lines[i]
-			var a3 := Vector3(hk["from"].x * px_to_3d, 0.42, hk["from"].y * px_to_3d)
-			var b3 := Vector3(hk["to"].x * px_to_3d, 0.42, hk["to"].y * px_to_3d)
+			var a3 := Vector3(hk["from"].x * px_to_3d, 0.44, hk["from"].y * px_to_3d)
+			var b3 := Vector3(hk["to"].x * px_to_3d, 0.44, hk["to"].y * px_to_3d)
 			var dist: float = maxf(0.1, a3.distance_to(b3))
 			var root: Node3D = hke["root"]
 			root.visible = true
@@ -511,14 +458,14 @@ func sync_from_engine(engine_ref: Variant, px_to_3d: float, dt: float) -> void:
 		else:
 			hke["root"].visible = false
 
-	# 7. Marcas de queimado (Pool)
+	# 7. Marcas de queimado suaves
 	for i in range(MAX_SCORCHES):
 		var sm: MeshInstance3D = _scorch_pool[i]
 		if i < engine_ref.scorch_marks.size():
 			var sc: Dictionary = engine_ref.scorch_marks[i]
 			var r3: float = sc["radius"] * px_to_3d
 			sm.visible = true
-			sm.position = Vector3(sc["pos"].x * px_to_3d, 0.022, sc["pos"].y * px_to_3d)
+			sm.position = Vector3(sc["pos"].x * px_to_3d, 0.025, sc["pos"].y * px_to_3d)
 			sm.scale = Vector3(r3, 1.0, r3)
 		else:
 			sm.visible = false

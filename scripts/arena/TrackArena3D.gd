@@ -115,30 +115,31 @@ func _build_viewport_and_scene() -> void:
 	camera.look_at(_cam_target, Vector3.UP)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_energy = 1.6
-	sun.light_color = Color("#ffcf99")
+	sun.light_energy = 0.92
+	sun.light_color = Color("#e8b88a")
 	sun.shadow_enabled = true
 	sun.rotation_degrees = Vector3(-48.0, -28.0, 0.0)
 	world_root.add_child(sun)
 
 	var fill := DirectionalLight3D.new()
-	fill.light_energy = 0.45
-	fill.light_color = Color("#fdba74")
+	fill.light_energy = 0.22
+	fill.light_color = Color("#c28e64")
 	fill.rotation_degrees = Vector3(-35.0, 150.0, 0.0)
 	world_root.add_child(fill)
 
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#3a2216")
+	env.background_color = Color("#24150e")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#d9a37c")
-	env.ambient_light_energy = 0.62
+	env.ambient_light_color = Color("#9c7052")
+	env.ambient_light_energy = 0.34
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.86
 	env.glow_enabled = true
-	env.glow_intensity = 0.72
-	env.glow_bloom = 0.24
-	env.glow_hdr_threshold = 0.90
+	env.glow_intensity = 0.40
+	env.glow_bloom = 0.12
+	env.glow_hdr_threshold = 1.35
 	env_node.environment = env
 	world_root.add_child(env_node)
 
