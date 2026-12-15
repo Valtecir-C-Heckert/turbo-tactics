@@ -21,19 +21,9 @@ func _ready() -> void:
 		_spawn_model(_pending_bp, _pending_star)
 
 
-func _process(delta: float) -> void:
-	if _spinning and car_holder != null:
-		car_holder.rotation.y += delta * 1.65
-
-
-func set_spinning(active: bool) -> void:
-	_spinning = active
-	if sub_viewport != null:
-		sub_viewport.render_target_update_mode = (
-			SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_ONCE
-		)
-	if not active and car_holder != null:
-		car_holder.rotation.y = 0.0
+func set_spinning(_active: bool) -> void:
+	# Mantém a prévia 3D estática e nítida (UPDATE_ONCE) para máxima performance
+	pass
 
 
 func _build_studio() -> void:

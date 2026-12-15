@@ -30,7 +30,7 @@ var camera: Camera3D
 var overlay: Control
 
 var units_root: Node3D
-var vfx_root: Node3D
+var vfx_pool: VfxPool3D
 var hex_rim_meshes: Array[MeshInstance3D] = []
 var hex_centers_3d: Array[Vector3] = [] # row * GRID_COLS + col
 var bench_highlights: Array[MeshInstance3D] = []
@@ -48,12 +48,10 @@ var last_click_uid: String = ""
 var last_click_time: int = 0
 var _vfx_clock: float = 0.0
 var _shake_trauma: float = 0.0
-var _crowd_cheer_timer: float = 0.0
 var _cam_base_pos: Vector3 = Vector3(0.0, 14.5, 13.8)
 var _cam_target: Vector3 = Vector3(0.0, 0.0, 0.7)
 
 var gantry_lights: Array[MeshInstance3D] = []
-var crowd_nodes: Array[Dictionary] = [] # {node: MeshInstance3D, base_y: float, phase: float}
 var mat_light_red: StandardMaterial3D
 var mat_light_green: StandardMaterial3D
 
@@ -99,7 +97,7 @@ func _build_viewport_and_scene() -> void:
 	add_child(sub_container)
 
 	sub_viewport = SubViewport.new()
-	sub_viewport.msaa_3d = Viewport.MSAA_4X
+	sub_viewport.msaa_3d = Viewport.MSAA_2X
 	sub_viewport.own_world_3d = true
 	sub_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	sub_container.add_child(sub_viewport)
@@ -107,14 +105,14 @@ func _build_viewport_and_scene() -> void:
 	world_root = Node3D.new()
 	sub_viewport.add_child(world_root)
 
-	# Câmera 2.5D isométrica TFT olhando para o tabuleiro hexagonal 7x6 + Pit Lane
+	# Câmera 2.5D isométrica TFT firme e estável
 	camera = Camera3D.new()
 	camera.fov = 39.0
 	camera.near = 0.5
 	camera.far = 120.0
-	camera.position = Vector3(0.0, 14.5, 13.8)
+	camera.position = _cam_base_pos
 	world_root.add_child(camera)
-	camera.look_at(Vector3(0.0, 0.0, 0.7), Vector3.UP)
+	camera.look_at(_cam_target, Vector3.UP)
 
 	var sun := DirectionalLight3D.new()
 	sun.light_energy = 1.45
@@ -138,17 +136,17 @@ func _build_viewport_and_scene() -> void:
 	env.ambient_light_energy = 0.58
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.75
-	env.glow_bloom = 0.25
-	env.glow_hdr_threshold = 0.88
+	env.glow_intensity = 0.65
+	env.glow_bloom = 0.20
+	env.glow_hdr_threshold = 0.92
 	env_node.environment = env
 	world_root.add_child(env_node)
 
 	units_root = Node3D.new()
 	world_root.add_child(units_root)
 
-	vfx_root = Node3D.new()
-	world_root.add_child(vfx_root)
+	vfx_pool = VfxPool3D.new()
+	world_root.add_child(vfx_pool)
 
 
 func _add_3d_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: StandardMaterial3D, shadow: bool = true) -> MeshInstance3D:
@@ -232,22 +230,12 @@ func _build_hex_racetrack_3d() -> void:
 		var light_box := _add_3d_box(track_root, Vector3(0.38, 0.22, 0.40), Vector3(lx, 2.48, 0.0), mat_light_red, false)
 		gantry_lights.append(light_box)
 
-	# 4C. Arquibancada 3D ao fundo com torcida colorida animada!
+	# 4C. Arquibancada 3D limpa ao fundo (estática para visual calmo e máxima performance)
 	var mat_stand := _make_mat(Color("#1e293b"), 0.2, 0.75)
-	var crowd_colors: Array[Color] = [
-		Color("#f43f5e"), Color("#38bdf8"), Color("#facc15"),
-		Color("#22c55e"), Color("#f97316"), Color("#e2e8f0"),
-	]
-	crowd_nodes.clear()
 	for tier in range(3):
 		var tz: float = -7.0 - tier * 0.78
 		var ty: float = 0.38 + tier * 0.46
-		_add_3d_box(track_root, Vector3(15.2, 0.35, 0.74), Vector3(0.0, ty, tz), mat_stand, true)
-		for si in range(16):
-			var sx: float = -6.8 + si * 0.90 + randf_range(-0.15, 0.15)
-			var col: Color = crowd_colors[(si + tier * 3) % crowd_colors.size()]
-			var spec := _add_3d_box(track_root, Vector3(0.24, 0.34, 0.22), Vector3(sx, ty + 0.34, tz), _make_mat(col, 0.1, 0.6), false)
-			crowd_nodes.append({"node": spec, "base_y": ty + 0.34, "phase": randf() * TAU})
+		_add_3d_box(track_root, Vector3(15.2, 0.35, 0.74), Vector3(0.0, ty, tz), mat_stand, false)
 
 	# 5. Linha de Chegada Quadriculada horizontal dividindo Adversário (rows 0-2) e Jogador (rows 3-5)!
 	var sq: float = 0.36
@@ -545,11 +533,13 @@ func _handle_pointer_up(p3: Vector3) -> void:
 # ================= SINCRONIZAÇÃO 3D E VFX ELABORADOS =================
 
 func add_camera_shake(intensity: float) -> void:
-	_shake_trauma = minf(1.0, _shake_trauma + intensity)
+	# Shake sutil apenas para explosões fortes
+	if intensity >= 0.35:
+		_shake_trauma = minf(0.55, _shake_trauma + intensity * 0.6)
 
 
-func trigger_crowd_cheer(intensity: float) -> void:
-	_crowd_cheer_timer = maxf(_crowd_cheer_timer, 1.4 * intensity)
+func trigger_crowd_cheer(_intensity: float) -> void:
+	pass
 
 
 func sync_3d_scene(dt: float) -> void:
@@ -557,30 +547,20 @@ func sync_3d_scene(dt: float) -> void:
 		return
 	_vfx_clock += dt
 
-	# 0. Câmera dinâmica (zoom sutil no combate + Camera Shake 3D!)
-	var desired_cam: Vector3 = Vector3(0.0, 13.4, 12.6) if engine_ref.phase == "combat" else _cam_base_pos
-	var cur_base: Vector3 = camera.position.lerp(desired_cam, minf(1.0, dt * 3.5))
-	var shake_off := Vector3.ZERO
+	# 0. Câmera estável (sem zoom constante, apenas shake leve em explosões)
 	if _shake_trauma > 0.0:
-		_shake_trauma = maxf(0.0, _shake_trauma - dt * 2.4)
-		var mag: float = _shake_trauma * _shake_trauma * 0.48
-		shake_off = Vector3(randf_range(-mag, mag), randf_range(-mag * 0.5, mag * 0.5), randf_range(-mag, mag))
-	camera.position = cur_base + shake_off
-	camera.look_at(_cam_target, Vector3.UP)
+		_shake_trauma = maxf(0.0, _shake_trauma - dt * 3.0)
+		var mag: float = _shake_trauma * _shake_trauma * 0.32
+		camera.position = _cam_base_pos + Vector3(randf_range(-mag, mag), 0.0, randf_range(-mag, mag))
+		camera.look_at(_cam_target, Vector3.UP)
+	elif camera.position != _cam_base_pos:
+		camera.position = _cam_base_pos
+		camera.look_at(_cam_target, Vector3.UP)
 
 	# 0B. Semáforo F1 (vermelho na preparação -> verde brilhante na largada!)
 	var g_mat: StandardMaterial3D = mat_light_green if engine_ref.phase == "combat" else mat_light_red
 	for lb in gantry_lights:
 		lb.material_override = g_mat
-
-	# 0C. Torcida animada na arquibancada (pula alto nas explosões e vitórias!)
-	if _crowd_cheer_timer > 0.0:
-		_crowd_cheer_timer = maxf(0.0, _crowd_cheer_timer - dt)
-	var cheer_amp: float = 0.22 if _crowd_cheer_timer > 0.0 else 0.03
-	var cheer_spd: float = 14.0 if _crowd_cheer_timer > 0.0 else 3.2
-	for entry in crowd_nodes:
-		var n: MeshInstance3D = entry["node"]
-		n.position.y = entry["base_y"] + absf(sin(_vfx_clock * cheer_spd + entry["phase"])) * cheer_amp
 
 	# 1. Atualiza destaques dos hexágonos 3D
 	var is_prep: bool = engine_ref.phase == "prep"
@@ -673,8 +653,8 @@ func sync_3d_scene(dt: float) -> void:
 		drag_ghost.position = Vector3(drag_world_3d.x, 0.8, drag_world_3d.z)
 		drag_ghost.rotation.y = PI * 0.5
 
-	# 3. VFX 3D de alta qualidade para todas as habilidades!
-	_rebuild_vfx_3d()
+	# 3. VFX 3D via Pool + MultiMesh (zero alocações por frame!)
+	vfx_pool.sync_from_engine(engine_ref, PX_TO_3D, dt)
 
 	# 4. Overlay 2D (barras HP/Nitro projetadas)
 	overlay.queue_redraw()
@@ -698,216 +678,6 @@ func _ensure_car_model(u: Dictionary) -> CarModel3D:
 		"last_pos": u["pos"],
 	}
 	return model
-
-
-func _rebuild_vfx_3d() -> void:
-	for child in vfx_root.get_children():
-		child.queue_free()
-
-	# 0. Marcas de pneu 3D e marcas de queimado de explosões no asfalto
-	for t in engine_ref.tire_tracks:
-		var a3: Vector3 = logical_to_3d(t["a"])
-		var b3: Vector3 = logical_to_3d(t["b"])
-		var dist: float = a3.distance_to(b3)
-		if dist > 0.04:
-			var mark := _add_3d_box(vfx_root, Vector3(dist, 0.012, 0.14), (a3 + b3) * 0.5 + Vector3(0, 0.02, 0), _make_mat(Color(0.03, 0.04, 0.06, t["alpha"]), 0.0, 0.95, 0.0, true), false)
-			mark.rotation.y = -atan2(b3.z - a3.z, b3.x - a3.x)
-
-	for sc in engine_ref.scorch_marks:
-		var p3: Vector3 = logical_to_3d(sc["pos"])
-		var sm := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = sc["radius"] * PX_TO_3D
-		cyl.bottom_radius = cyl.top_radius
-		cyl.height = 0.02
-		sm.mesh = cyl
-		sm.position = Vector3(p3.x, 0.022, p3.z)
-		sm.material_override = _make_mat(Color(0.04, 0.03, 0.03, sc["alpha"]), 0.0, 0.98, 0.0, true)
-		sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		vfx_root.add_child(sm)
-
-	# 1. Zonas de efeito 3D elaboradas na pista
-	for hz in engine_ref.hazards:
-		var p3: Vector3 = logical_to_3d(hz["pos"])
-		var rad3: float = hz["radius"] * PX_TO_3D
-		var fade: float = clampf(hz["life"], 0.25, 1.0)
-		match hz["type"]:
-			"fire":
-				# Anel de brasa + 6 cones de chamas 3D tremeluzindo!
-				var base := MeshInstance3D.new()
-				var cyl := CylinderMesh.new()
-				cyl.top_radius = rad3
-				cyl.bottom_radius = rad3
-				cyl.height = 0.04
-				base.mesh = cyl
-				base.position = Vector3(p3.x, 0.03, p3.z)
-				base.material_override = _make_mat(Color("#ea580c", 0.45 * fade), 0.0, 0.3, 1.6, true)
-				vfx_root.add_child(base)
-
-				for k in range(6):
-					var ang: float = k * (TAU / 6.0) + _vfx_clock * 1.4
-					var dist: float = rad3 * (0.35 + 0.35 * sin(_vfx_clock * 5.0 + k))
-					var flame := MeshInstance3D.new()
-					var cone := CylinderMesh.new()
-					cone.top_radius = 0.02
-					cone.bottom_radius = 0.22
-					cone.height = 0.55 + 0.25 * sin(_vfx_clock * 9.0 + k * 1.7)
-					cone.radial_segments = 6
-					flame.mesh = cone
-					flame.position = Vector3(p3.x + cos(ang) * dist, cone.height * 0.5, p3.z + sin(ang) * dist)
-					flame.material_override = _make_mat(Color("#fde047" if k % 2 == 0 else "#f97316", 0.85 * fade), 0.0, 0.2, 2.6, true)
-					vfx_root.add_child(flame)
-
-			"oil":
-				# Mancha de óleo iridescente multi-lóbulos + bolhas brilhantes
-				for k in range(4):
-					var off := Vector3(cos(k * 1.6) * rad3 * 0.28, 0.03, sin(k * 1.6) * rad3 * 0.28)
-					var lobe := MeshInstance3D.new()
-					var cyl := CylinderMesh.new()
-					cyl.top_radius = rad3 * (0.78 if k == 0 else 0.52)
-					cyl.bottom_radius = cyl.top_radius
-					cyl.height = 0.035
-					lobe.mesh = cyl
-					lobe.position = p3 + off
-					lobe.material_override = _make_mat(Color("#090612", 0.90 * fade), 0.85, 0.12, 0.15, true)
-					vfx_root.add_child(lobe)
-				# Aro roxo iridescente
-				var ring := MeshInstance3D.new()
-				var tor := TorusMesh.new()
-				tor.inner_radius = rad3 * 0.82
-				tor.outer_radius = rad3 * 0.94
-				ring.mesh = tor
-				ring.position = Vector3(p3.x, 0.04, p3.z)
-				ring.material_override = _make_mat(Color("#a855f7", 0.55 * fade), 0.5, 0.2, 1.2, true)
-				vfx_root.add_child(ring)
-
-			"pit_stop":
-				# Plataforma holográfica verde + cruz 3D giratória flutuante!
-				var ring := MeshInstance3D.new()
-				var tor := TorusMesh.new()
-				tor.inner_radius = rad3 * 0.88
-				tor.outer_radius = rad3
-				ring.mesh = tor
-				ring.position = Vector3(p3.x, 0.05, p3.z)
-				ring.material_override = _make_mat(Color("#22c55e", 0.85 * fade), 0.1, 0.2, 2.2, true)
-				vfx_root.add_child(ring)
-
-				var cross_root := Node3D.new()
-				cross_root.position = Vector3(p3.x, 0.65 + sin(_vfx_clock * 4.0) * 0.14, p3.z)
-				cross_root.rotation.y = _vfx_clock * 2.2
-				vfx_root.add_child(cross_root)
-				var gmat := _make_mat(Color("#4ade80", 0.9 * fade), 0.1, 0.2, 2.6, true)
-				_add_3d_box(cross_root, Vector3(0.62, 0.16, 0.16), Vector3.ZERO, gmat, false)
-				_add_3d_box(cross_root, Vector3(0.16, 0.62, 0.16), Vector3.ZERO, gmat, false)
-
-			"smoke":
-				# Nuvem volumétrica de fumaça de pneu (esferas translúcidas)
-				for k in range(5):
-					var ang: float = k * (TAU / 5.0) + _vfx_clock * 0.7
-					var puff := MeshInstance3D.new()
-					var sph := SphereMesh.new()
-					sph.radius = rad3 * 0.42
-					sph.height = sph.radius * 1.4
-					puff.mesh = sph
-					puff.position = Vector3(p3.x + cos(ang) * rad3 * 0.38, 0.38, p3.z + sin(ang) * rad3 * 0.38)
-					puff.material_override = _make_mat(Color("#e2e8f0", 0.24 * fade), 0.0, 0.9, 0.2, true)
-					vfx_root.add_child(puff)
-
-	# 2. Ondas de choque 3D (TorusMesh brilhantes se expandindo!)
-	for sw in engine_ref.shockwaves:
-		var p3: Vector3 = logical_to_3d(sw["pos"])
-		var r3: float = maxf(0.15, sw["radius"] * PX_TO_3D)
-		var ring := MeshInstance3D.new()
-		var tor := TorusMesh.new()
-		tor.inner_radius = maxf(0.05, r3 - 0.14)
-		tor.outer_radius = r3
-		ring.mesh = tor
-		ring.position = Vector3(p3.x, 0.14, p3.z)
-		ring.material_override = _make_mat(Color(sw["color"], sw["alpha"]), 0.0, 0.2, 2.6, true)
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		vfx_root.add_child(ring)
-
-	# 3. Projéteis 3D com geometria própria por habilidade!
-	for prj in engine_ref.projectiles:
-		var p3: Vector3 = logical_to_3d(prj["pos"])
-		var ang_y: float = -atan2(prj["vel"].y, prj["vel"].x)
-		var style: String = prj.get("style", "bolt")
-		var holder := Node3D.new()
-		holder.position = Vector3(p3.x, 0.42, p3.z)
-		holder.rotation.y = ang_y
-		vfx_root.add_child(holder)
-
-		match style:
-			"rocket":
-				# Míssil 3D: corpo branco/vermelho + bico cônico + fogo traseiro!
-				var body := MeshInstance3D.new()
-				var cyl := CylinderMesh.new()
-				cyl.top_radius = 0.09
-				cyl.bottom_radius = 0.09
-				cyl.height = 0.52
-				body.mesh = cyl
-				body.rotation_degrees = Vector3(0, 0, -90)
-				body.material_override = _make_mat(Color("#f8fafc"), 0.4, 0.3, 0.4)
-				holder.add_child(body)
-
-				var tip := MeshInstance3D.new()
-				var cone := CylinderMesh.new()
-				cone.top_radius = 0.01
-				cone.bottom_radius = 0.095
-				cone.height = 0.20
-				tip.mesh = cone
-				tip.position = Vector3(0.35, 0, 0)
-				tip.rotation_degrees = Vector3(0, 0, -90)
-				tip.material_override = _make_mat(Color("#ef4444"), 0.2, 0.3, 1.5)
-				holder.add_child(tip)
-
-				_add_3d_box(holder, Vector3(0.28, 0.10, 0.10), Vector3(-0.36, 0, 0), _make_mat(Color("#facc15"), 0.0, 0.2, 3.0), false)
-
-			"flame":
-				# Jato flamejante alongado do Camaro Dragster
-				_add_3d_box(holder, Vector3(0.95, 0.22, 0.38), Vector3.ZERO, _make_mat(Color("#f97316", 0.85), 0.0, 0.2, 2.8, true), false)
-				_add_3d_box(holder, Vector3(0.65, 0.14, 0.20), Vector3(0.1, 0, 0), _make_mat(Color("#fef08a"), 0.0, 0.2, 3.2), false)
-
-			"blade":
-				# Lâmina aerodinâmica supersônica do F1 Monoposto
-				_add_3d_box(holder, Vector3(0.75, 0.08, 0.42), Vector3.ZERO, _make_mat(Color("#06b6d4", 0.9), 0.1, 0.2, 3.0, true), false)
-				_add_3d_box(holder, Vector3(0.55, 0.05, 0.16), Vector3(0.08, 0, 0), _make_mat(Color.WHITE), false)
-
-			"gravel":
-				# Pedras de cascalho girando no ar
-				var rock := _add_3d_box(holder, Vector3(0.18, 0.15, 0.16), Vector3.ZERO, _make_mat(Color("#a8a29e"), 0.05, 0.9), false)
-				rock.rotation = Vector3(_vfx_clock * 8.0, _vfx_clock * 6.0, 0)
-
-			_:
-				# Disparo básico estilizado
-				_add_3d_box(holder, Vector3(0.36, 0.10, 0.10), Vector3.ZERO, _make_mat(prj["color"], 0.0, 0.2, 2.6), false)
-
-	# 4. Corrente 3D segmentada + Garra do Gancho de Reboque!
-	for hk in engine_ref.hook_lines:
-		var a3: Vector3 = logical_to_3d(hk["from"]) + Vector3(0, 0.45, 0)
-		var b3: Vector3 = logical_to_3d(hk["to"]) + Vector3(0, 0.45, 0)
-		var dist: float = a3.distance_to(b3)
-		if dist > 0.1:
-			var links: int = clampi(int(dist / 0.28), 3, 24)
-			var link_mat := _make_mat(Color("#facc15", hk["alpha"]), 0.7, 0.25, 1.8, true)
-			for k in range(links):
-				var t: float = float(k) / float(links)
-				var lp: Vector3 = a3.lerp(b3, t)
-				_add_3d_box(vfx_root, Vector3(0.16, 0.10, 0.10), lp, link_mat, false)
-			# Garra metálica na ponta
-			_add_3d_box(vfx_root, Vector3(0.34, 0.16, 0.34), b3, _make_mat(Color("#f59e0b", hk["alpha"]), 0.6, 0.2, 2.4, true), false)
-
-	# 5. Partículas 3D
-	for pt in engine_ref.particles:
-		var p3: Vector3 = logical_to_3d(pt["pos"])
-		var s: float = pt["size"] * PX_TO_3D * 1.65
-		_add_3d_box(
-			vfx_root,
-			Vector3(s, s, s),
-			Vector3(p3.x, 0.26 + (1.0 - pt["alpha"]) * 0.7, p3.z),
-			_make_mat(Color(pt["color"], pt["alpha"]), 0.0, 0.3, 2.2, true),
-			false
-		)
 
 
 # ================= OVERLAY 2D PROJETADO (BARRAS HP/NITRO E TEXTOS) =================
