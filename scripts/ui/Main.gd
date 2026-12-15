@@ -7,7 +7,7 @@ extends Control
 ##  - Rodapé (138px): Dock da Loja TFT (Nível/XP/Reroll + 5 Cartas)
 
 var engine: GameEngine
-var arena: TrackArena
+var arena: TrackArena3D
 
 # Referências de UI
 var lbl_round: Label
@@ -53,7 +53,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	engine.tick(delta)
-	arena.queue_redraw()
+	arena.sync_3d_scene(delta)
 
 	if engine.phase == "combat":
 		_damage_refresh_acc += delta
@@ -240,7 +240,7 @@ func _build_ui() -> void:
 	arena_frame.add_theme_stylebox_override("panel", af_style)
 	mid_row.add_child(arena_frame)
 
-	arena = TrackArena.new()
+	arena = TrackArena3D.new()
 	arena.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arena.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	arena.unit_selected.connect(func(uid: String):

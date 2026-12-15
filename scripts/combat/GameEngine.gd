@@ -38,7 +38,7 @@ var floating_texts: Array = []
 
 var selected_uid: String = ""
 var _uid_counter: int = 1
-var _arena_ref: TrackArena = null
+var _arena_ref: Variant = null
 
 
 func _init() -> void:
@@ -83,7 +83,7 @@ func reset() -> void:
 	state_changed.emit()
 
 
-func sync_positions_from_arena(arena: TrackArena) -> void:
+func sync_positions_from_arena(arena: Variant) -> void:
 	_arena_ref = arena
 	if phase != "prep":
 		return
