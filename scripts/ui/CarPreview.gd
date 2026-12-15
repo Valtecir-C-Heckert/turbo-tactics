@@ -11,6 +11,7 @@ var car_holder: Node3D
 var _pending_bp: Dictionary = {}
 var _pending_star: int = 1
 var _built: bool = false
+var _spinning: bool = false
 
 
 func _ready() -> void:
@@ -18,6 +19,21 @@ func _ready() -> void:
 	_build_studio()
 	if not _pending_bp.is_empty():
 		_spawn_model(_pending_bp, _pending_star)
+
+
+func _process(delta: float) -> void:
+	if _spinning and car_holder != null:
+		car_holder.rotation.y += delta * 1.65
+
+
+func set_spinning(active: bool) -> void:
+	_spinning = active
+	if sub_viewport != null:
+		sub_viewport.render_target_update_mode = (
+			SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_ONCE
+		)
+	if not active and car_holder != null:
+		car_holder.rotation.y = 0.0
 
 
 func _build_studio() -> void:

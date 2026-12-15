@@ -275,6 +275,11 @@ func _build_model(bp: Dictionary, star: int) -> void:
 	stun_ring.visible = false
 
 
+var _idle_phase: float = 0.0
+var _prev_rot_y: float = 0.0
+var _base_star_scale: float = 1.0
+
+
 func sync_visual_state(
 	dt: float,
 	is_moving: bool,
@@ -282,29 +287,64 @@ func sync_visual_state(
 	has_shield: bool,
 	stunned: bool,
 	hit_flash: float,
-	jump_height: float
+	jump_height: float,
+	attack_anim: float = 0.0,
+	cast_anim: float = 0.0,
+	is_melee: bool = true
 ) -> void:
-	chassis_root.position.y = jump_height * 2.2
-	# Inclinação aerodinâmica leve quando salta ou acelera
-	chassis_root.rotation.z = -jump_height * 0.35 if jump_height > 0.01 else (0.06 if boosted else 0.0)
+	_idle_phase += dt * (28.0 if boosted else (19.0 if is_moving else 14.0))
+	if _base_star_scale <= 0.01:
+		_base_star_scale = chassis_root.scale.x
+
+	# 1. Vibração viva do motor em ponto morto + suspensão!
+	var engine_rumble: float = sin(_idle_phase) * (0.018 if boosted else 0.011)
+	chassis_root.position.y = jump_height * 2.2 + maxf(0.0, engine_rumble)
+
+	# 2. Lunge (investida melee) ou Recoil (recuo ao disparar)
+	if attack_anim > 0.0:
+		var kick: float = sin(attack_anim * PI) * (0.24 if is_melee else -0.16)
+		chassis_root.position.x = kick
+	else:
+		chassis_root.position.x = lerpf(chassis_root.position.x, 0.0, minf(1.0, dt * 16.0))
+
+	# 3. Pitch (empina ao acelerar/saltar) & Body Roll (inclina nas curvas/drift!)
+	var target_pitch: float = -jump_height * 0.35 if jump_height > 0.01 else (0.09 if boosted else (0.04 if is_moving else 0.0))
+	if attack_anim > 0.0 and not is_melee:
+		target_pitch += 0.08 * attack_anim
+	var rot_delta: float = angle_difference(_prev_rot_y, rotation.y)
+	_prev_rot_y = rotation.y
+	var target_roll: float = clampf(rot_delta * 2.8, -0.22, 0.22)
+
+	chassis_root.rotation.z = lerpf(chassis_root.rotation.z, target_pitch, minf(1.0, dt * 12.0))
+	chassis_root.rotation.x = lerpf(chassis_root.rotation.x, target_roll, minf(1.0, dt * 10.0))
+
+	# 4. Pulso de escala ao soltar habilidade
+	var cast_boost: float = 1.0 + sin(cast_anim * PI) * 0.18 if cast_anim > 0.0 else 1.0
+	chassis_root.scale = Vector3.ONE * (_base_star_scale * cast_boost)
 
 	if is_moving:
-		_wheel_spin += dt * (22.0 if boosted else 14.0)
+		_wheel_spin += dt * (26.0 if boosted else 15.0)
 		for w in wheels:
 			w.rotation.y = _wheel_spin
 
 	flame_l.visible = boosted
 	flame_r.visible = boosted
 	if boosted:
-		var fl: float = 0.8 + randf() * 0.5
+		var fl: float = 0.85 + randf() * 0.65
 		flame_l.scale = Vector3(1, fl, 1)
 		flame_r.scale = Vector3(1, fl, 1)
 
 	shield_mesh.visible = has_shield
+	if has_shield:
+		shield_mesh.rotation.y += dt * 1.4
+
 	stun_ring.visible = stunned
 	if stunned:
-		stun_ring.rotation.y += dt * 6.0
+		stun_ring.rotation.y += dt * 6.5
 
-	var use_flash: bool = hit_flash > 0.25
+	if star_aura != null:
+		star_aura.rotation.y += dt * 1.6
+
+	var use_flash: bool = hit_flash > 0.25 or cast_anim > 0.65
 	for i in range(body_meshes.size()):
 		body_meshes[i].material_override = flash_material if use_flash else base_materials[i]

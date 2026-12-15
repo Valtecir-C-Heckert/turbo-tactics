@@ -8,6 +8,7 @@ extends Control
 
 var engine: GameEngine
 var arena: TrackArena3D
+var audio: AudioManager
 
 # Referências de UI
 var lbl_round: Label
@@ -17,6 +18,7 @@ var bar_hp: ProgressBar
 var lbl_gold: Label
 var btn_combat: Button
 var btn_speed: Button
+var btn_mute: Button
 
 var lbl_board_count: Label
 var synergies_box: VBoxContainer
@@ -48,12 +50,19 @@ var _damage_refresh_acc: float = 0.0
 func _ready() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
+
+	audio = AudioManager.new()
+	add_child(audio)
+
 	engine = GameEngine.new()
 	engine.state_changed.connect(_refresh_ui)
 	engine.status_message.connect(_on_status_message)
+	engine.sfx_event.connect(func(kind: String): audio.play(kind))
 
 	_build_ui()
 	arena.engine_ref = engine
+	engine.camera_shake_requested.connect(func(intensity: float): arena.add_camera_shake(intensity))
+	engine.crowd_cheer.connect(func(intensity: float): arena.trigger_crowd_cheer(intensity))
 	engine.sync_positions_from_arena(arena)
 	_refresh_ui()
 
@@ -103,6 +112,41 @@ func _make_panel_style(bg: Color, border: Color = Color("#1e293b"), radius: int 
 	st.content_margin_top = 8
 	st.content_margin_bottom = 8
 	return st
+
+
+func _style_button(btn: Button, bg: Color, border: Color, text_col: Color = Color.WHITE) -> void:
+	var normal := _make_panel_style(bg, border, 7)
+	normal.content_margin_top = 4
+	normal.content_margin_bottom = 4
+	var hover := _make_panel_style(bg.lightened(0.14), border.lightened(0.18), 7)
+	hover.content_margin_top = 4
+	hover.content_margin_bottom = 4
+	var pressed := _make_panel_style(bg.darkened(0.12), border, 7)
+	pressed.content_margin_top = 4
+	pressed.content_margin_bottom = 4
+	var disabled := _make_panel_style(Color("#1e293b", 0.55), Color("#334155", 0.45), 7)
+	disabled.content_margin_top = 4
+	disabled.content_margin_bottom = 4
+
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("disabled", disabled)
+	btn.add_theme_color_override("font_color", text_col)
+	btn.add_theme_color_override("font_hover_color", text_col)
+	btn.add_theme_color_override("font_pressed_color", text_col)
+	btn.add_theme_color_override("font_disabled_color", Color("#64748b"))
+
+
+func _style_bar(bar: ProgressBar, fill_col: Color) -> void:
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("#0b1220")
+	bg.set_corner_radius_all(4)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = fill_col
+	fill.set_corner_radius_all(4)
+	bar.add_theme_stylebox_override("background", bg)
+	bar.add_theme_stylebox_override("fill", fill)
 
 
 func _build_ui() -> void:
@@ -157,10 +201,11 @@ func _build_ui() -> void:
 	hp_wrap.add_child(lbl_hp)
 
 	bar_hp = ProgressBar.new()
-	bar_hp.custom_minimum_size = Vector2(84, 12)
+	bar_hp.custom_minimum_size = Vector2(88, 12)
 	bar_hp.show_percentage = false
 	bar_hp.max_value = 100
 	bar_hp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_style_bar(bar_hp, Color("#22c55e"))
 	hp_wrap.add_child(bar_hp)
 
 	# Ouro
@@ -172,21 +217,35 @@ func _build_ui() -> void:
 	# Botão LARGADA / Velocidade
 	btn_combat = Button.new()
 	btn_combat.text = "▶ LARGADA"
-	btn_combat.custom_minimum_size = Vector2(118, 30)
+	btn_combat.custom_minimum_size = Vector2(124, 30)
+	_style_button(btn_combat, Color("#ea580c"), Color("#fb923c"), Color("#0b0f17"))
 	btn_combat.pressed.connect(func(): engine.start_combat())
 	top_row.add_child(btn_combat)
 
 	btn_speed = Button.new()
 	btn_speed.text = "⚡ 1x"
-	btn_speed.custom_minimum_size = Vector2(72, 30)
+	btn_speed.custom_minimum_size = Vector2(74, 30)
 	btn_speed.visible = false
+	_style_button(btn_speed, Color("#0e7490"), Color("#38bdf8"), Color.WHITE)
 	btn_speed.pressed.connect(func(): engine.toggle_combat_speed())
 	top_row.add_child(btn_speed)
+
+	btn_mute = Button.new()
+	btn_mute.text = "🔊"
+	btn_mute.tooltip_text = "Alternar Som"
+	btn_mute.custom_minimum_size = Vector2(36, 30)
+	_style_button(btn_mute, Color("#1e293b"), Color("#334155"), Color.WHITE)
+	btn_mute.pressed.connect(func():
+		audio.muted = not audio.muted
+		btn_mute.text = "🔇" if audio.muted else "🔊"
+	)
+	top_row.add_child(btn_mute)
 
 	var btn_reset := Button.new()
 	btn_reset.text = "↻"
 	btn_reset.tooltip_text = "Reiniciar corrida"
-	btn_reset.custom_minimum_size = Vector2(34, 30)
+	btn_reset.custom_minimum_size = Vector2(36, 30)
+	_style_button(btn_reset, Color("#1e293b"), Color("#334155"), Color.WHITE)
 	btn_reset.pressed.connect(func():
 		endgame_overlay.visible = false
 		engine.reset()
@@ -309,6 +368,7 @@ func _build_ui() -> void:
 	bar_xp = ProgressBar.new()
 	bar_xp.custom_minimum_size = Vector2(0, 10)
 	bar_xp.show_percentage = false
+	_style_bar(bar_xp, Color("#38bdf8"))
 	ctrl_col.add_child(bar_xp)
 
 	var btn_row := HBoxContainer.new()
@@ -318,18 +378,21 @@ func _build_ui() -> void:
 	btn_xp = Button.new()
 	btn_xp.text = "+4 XP (4g)"
 	btn_xp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_xp, Color("#1d4ed8"), Color("#38bdf8"), Color.WHITE)
 	btn_xp.pressed.connect(func(): engine.buy_xp())
 	btn_row.add_child(btn_xp)
 
 	btn_reroll = Button.new()
 	btn_reroll.text = "Reroll (2g)"
 	btn_reroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_reroll, Color("#a16207"), Color("#facc15"), Color.WHITE)
 	btn_reroll.pressed.connect(func(): engine.reroll_shop())
 	btn_row.add_child(btn_reroll)
 
 	btn_lock = Button.new()
 	btn_lock.text = "🔓"
-	btn_lock.custom_minimum_size = Vector2(34, 0)
+	btn_lock.custom_minimum_size = Vector2(36, 0)
+	_style_button(btn_lock, Color("#1e293b"), Color("#334155"), Color.WHITE)
 	btn_lock.pressed.connect(func(): engine.toggle_shop_lock())
 	btn_row.add_child(btn_lock)
 
@@ -669,6 +732,12 @@ func _refresh_shop() -> void:
 		card.add_theme_stylebox_override("panel", _make_panel_style(Color("#162032"), border_col, 8))
 		card.modulate = Color.WHITE if can_buy else Color(1, 1, 1, 0.55)
 
+		var prev := CarPreview.new()
+		prev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		prev.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		prev.custom_minimum_size = Vector2(0, 52)
+		prev.set_car(bp, 1, 1.0)
+
 		var btn := Button.new()
 		btn.flat = true
 		btn.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -679,11 +748,16 @@ func _refresh_shop() -> void:
 		)
 		var bp_copy: Dictionary = bp
 		var card_ref: Control = card
+		var prev_ref: CarPreview = prev
 		btn.mouse_entered.connect(func():
+			prev_ref.set_spinning(true)
 			var anchor_pos: Vector2 = card_ref.global_position + Vector2(card_ref.size.x * 0.5 - 130.0, -160.0)
 			_show_tooltip(bp_copy, 1, bp_copy["hp"], bp_copy["atk"], bp_copy["atk_speed"], bp_copy["range"], bp_copy["max_mana"], anchor_pos)
 		)
-		btn.mouse_exited.connect(_hide_tooltip)
+		btn.mouse_exited.connect(func():
+			prev_ref.set_spinning(false)
+			_hide_tooltip()
+		)
 		card.add_child(btn)
 
 		var vb := VBoxContainer.new()
@@ -708,11 +782,6 @@ func _refresh_shop() -> void:
 		c_lbl.add_theme_color_override("font_color", Color("#facc15"))
 		top.add_child(c_lbl)
 
-		var prev := CarPreview.new()
-		prev.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		prev.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		prev.custom_minimum_size = Vector2(0, 52)
-		prev.set_car(bp, 1, 1.0)
 		vb.add_child(prev)
 
 		var bot := HBoxContainer.new()

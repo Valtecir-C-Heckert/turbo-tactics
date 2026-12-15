@@ -3,6 +3,9 @@ extends RefCounted
 
 signal state_changed
 signal status_message(text: String, color: Color)
+signal sfx_event(kind: String)
+signal camera_shake_requested(intensity: float)
+signal crowd_cheer(intensity: float)
 
 var blueprints: Dictionary = {}
 var traits: Dictionary = {}
@@ -34,6 +37,7 @@ var particles: Array = []
 var shockwaves: Array = []
 var hook_lines: Array = []
 var tire_tracks: Array = []
+var scorch_marks: Array = []
 var floating_texts: Array = []
 
 var selected_uid: String = ""
@@ -137,6 +141,8 @@ func _create_unit(bp_id: String, owner: String, star: int, col: int, row: int, b
 		"boost_ms": 0.0,
 		"slow_timer": 0.0,
 		"hit_flash": 0.0,
+		"attack_anim": 0.0,
+		"cast_anim": 0.0,
 		"jump_height": 0.0,
 		"jump_timer": 0.0,
 		"jump_start": Vector2.ZERO,
@@ -172,6 +178,8 @@ func _reset_unit_to_base(u: Dictionary) -> void:
 	u["boost_ms"] = 0.0
 	u["slow_timer"] = 0.0
 	u["hit_flash"] = 0.0
+	u["attack_anim"] = 0.0
+	u["cast_anim"] = 0.0
 	u["jump_height"] = 0.0
 	u["jump_timer"] = 0.0
 	u["damage_dealt"] = 0.0
@@ -207,6 +215,7 @@ func reroll_shop() -> bool:
 	gold -= 2
 	shop_locked = false
 	_roll_shop_internal()
+	sfx_event.emit("reroll")
 	state_changed.emit()
 	return true
 
@@ -221,6 +230,7 @@ func buy_xp() -> bool:
 		return false
 	gold -= 4
 	_add_xp(4)
+	sfx_event.emit("buy")
 	state_changed.emit()
 	return true
 
@@ -274,6 +284,7 @@ func buy_from_shop(slot_idx: int) -> bool:
 		_remove_player_unit(star1_matches[1]["uid"])
 		_upgrade_unit_star(keeper, 2)
 
+	sfx_event.emit("buy")
 	_try_auto_merge(bp_id)
 	state_changed.emit()
 	return true
@@ -312,10 +323,13 @@ func _upgrade_unit_star(unit: Dictionary, new_star: int) -> void:
 	var bp: Dictionary = blueprints[unit["blueprint_id"]]
 	var col := Color("#facc15") if new_star == 3 else Color("#38bdf8")
 	status_message.emit("%s evoluiu para %s!" % [bp["name"], "★".repeat(new_star)], col)
+	sfx_event.emit("star_up")
+	camera_shake_requested.emit(0.45 if new_star == 3 else 0.22)
+	crowd_cheer.emit(1.0)
 	if unit["bench_idx"] == -1 and _arena_ref != null:
 		var p: Vector2 = _arena_ref.cell_to_world(unit["col"], unit["row"])
-		shockwaves.append({"pos": p, "radius": 8.0, "max_radius": 72.0, "color": col, "alpha": 1.0, "width": 3.5})
-		_spawn_particles(p, col, 18, 130.0)
+		shockwaves.append({"pos": p, "radius": 8.0, "max_radius": 78.0, "color": col, "alpha": 1.0, "width": 3.5})
+		_spawn_particles(p, col, 22, 145.0)
 
 
 func sell_unit(uid: String) -> bool:
@@ -330,6 +344,7 @@ func sell_unit(uid: String) -> bool:
 	gold += refund
 	if selected_uid == uid:
 		selected_uid = ""
+	sfx_event.emit("sell")
 	state_changed.emit()
 	return true
 
@@ -599,6 +614,9 @@ func start_combat() -> void:
 	combat_units.append_array(e_clones)
 
 	status_message.emit("LARGADA! Volta %d em andamento" % round_num, Color("#f97316"))
+	sfx_event.emit("combat_start")
+	camera_shake_requested.emit(0.18)
+	crowd_cheer.emit(0.7)
 	state_changed.emit()
 
 
@@ -687,6 +705,10 @@ func tick(raw_dt: float) -> void:
 
 		if u["hit_flash"] > 0.0:
 			u["hit_flash"] = maxf(0.0, u["hit_flash"] - sim_dt * 4.0)
+		if u["attack_anim"] > 0.0:
+			u["attack_anim"] = maxf(0.0, u["attack_anim"] - sim_dt * 5.0)
+		if u["cast_anim"] > 0.0:
+			u["cast_anim"] = maxf(0.0, u["cast_anim"] - sim_dt * 3.0)
 		if u["slow_timer"] > 0.0:
 			u["slow_timer"] = maxf(0.0, u["slow_timer"] - sim_dt)
 		if u["boost_timer"] > 0.0:
@@ -810,10 +832,12 @@ func _perform_basic_attack(attacker: Dictionary, target: Dictionary, overtime_mu
 	var gunner_mult: float = 1.0 + attacker["gunner_bonus"] * maxf(0.0, dist_cells - 1.0)
 	var dmg: float = roundf(attacker["atk"] * gunner_mult * overtime_mult)
 	attacker["mana"] = minf(attacker["max_mana"], attacker["mana"] + 12.0)
+	attacker["attack_anim"] = 1.0
 
 	if attacker["range"] <= 1:
 		_apply_damage(attacker, target, dmg, false)
-		_spawn_particles((attacker["pos"] + target["pos"]) * 0.5, Color("#facc15"), 5, 85.0)
+		_spawn_particles((attacker["pos"] + target["pos"]) * 0.5, Color("#facc15"), 6, 95.0)
+		sfx_event.emit("hit")
 	else:
 		var dir: Vector2 = (target["pos"] - attacker["pos"]).normalized()
 		projectiles.append({
@@ -838,6 +862,9 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 	var bp: Dictionary = blueprints[caster["blueprint_id"]]
 	var power: float = roundf(bp["ability_power"] * caster["ability_power"] * overtime_mult)
 	var ab_type: String = bp["ability_type"]
+	caster["cast_anim"] = 1.0
+	sfx_event.emit("ability")
+	camera_shake_requested.emit(0.24)
 
 	floating_texts.append({
 		"pos": caster["pos"] + Vector2(0, -28),
@@ -1193,8 +1220,15 @@ func _apply_damage(attacker, target: Dictionary, raw_dmg: float, is_ability: boo
 
 	if target["hp"] <= 0.0:
 		target["alive"] = false
-		_spawn_particles(target["pos"], Color("#ef4444"), 20, 150.0)
-		shockwaves.append({"pos": target["pos"], "radius": 6.0, "max_radius": 52.0, "color": Color("#f97316"), "alpha": 0.9, "width": 3.0})
+		_spawn_particles(target["pos"], Color("#ef4444"), 22, 165.0)
+		_spawn_particles(target["pos"], Color("#facc15"), 12, 120.0)
+		_spawn_particles(target["pos"], Color("#1e293b"), 14, 75.0)
+		shockwaves.append({"pos": target["pos"], "radius": 8.0, "max_radius": 68.0, "color": Color("#f97316"), "alpha": 1.0, "width": 4.0})
+		scorch_marks.append({"pos": target["pos"], "radius": 34.0, "alpha": 0.78})
+		sfx_event.emit("explosion")
+		camera_shake_requested.emit(0.42)
+		if target["owner"] == "enemy":
+			crowd_cheer.emit(0.85)
 
 
 func _resolve_combat(player_won: bool) -> void:
@@ -1205,6 +1239,8 @@ func _resolve_combat(player_won: bool) -> void:
 		win_streak += 1
 		lose_streak = 0
 		gold += 1
+		sfx_event.emit("win")
+		crowd_cheer.emit(1.2)
 		if round_num >= GameData.MAX_ROUNDS:
 			phase = "victory"
 			status_message.emit("🏆 CAMPEÃO DA PISTA! Você venceu todas as 10 voltas!", Color("#facc15"))
@@ -1214,6 +1250,7 @@ func _resolve_combat(player_won: bool) -> void:
 	else:
 		lose_streak += 1
 		win_streak = 0
+		sfx_event.emit("lose")
 		var surv: int = 0
 		for u in combat_units:
 			if u["owner"] == "enemy" and u["alive"]:
@@ -1267,6 +1304,7 @@ func _clear_vfx() -> void:
 	shockwaves.clear()
 	hook_lines.clear()
 	tire_tracks.clear()
+	scorch_marks.clear()
 	floating_texts.clear()
 
 

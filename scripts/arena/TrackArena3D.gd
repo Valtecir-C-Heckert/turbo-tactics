@@ -47,6 +47,15 @@ var drag_start_time: int = 0
 var last_click_uid: String = ""
 var last_click_time: int = 0
 var _vfx_clock: float = 0.0
+var _shake_trauma: float = 0.0
+var _crowd_cheer_timer: float = 0.0
+var _cam_base_pos: Vector3 = Vector3(0.0, 14.5, 13.8)
+var _cam_target: Vector3 = Vector3(0.0, 0.0, 0.7)
+
+var gantry_lights: Array[MeshInstance3D] = []
+var crowd_nodes: Array[Dictionary] = [] # {node: MeshInstance3D, base_y: float, phase: float}
+var mat_light_red: StandardMaterial3D
+var mat_light_green: StandardMaterial3D
 
 const BENCH_Z: float = 5.85
 var bench_centers_3d: Array[Vector3] = []
@@ -123,10 +132,15 @@ func _build_viewport_and_scene() -> void:
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#0c1410")
+	env.background_color = Color("#0a120e")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#cbd5e1")
-	env.ambient_light_energy = 0.55
+	env.ambient_light_energy = 0.58
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.glow_intensity = 0.75
+	env.glow_bloom = 0.25
+	env.glow_hdr_threshold = 0.88
 	env_node.environment = env
 	world_root.add_child(env_node)
 
@@ -205,6 +219,35 @@ func _build_hex_racetrack_3d() -> void:
 	for px in [-6.4, 0.0, 6.4]:
 		_add_3d_box(track_root, Vector3(0.14, 2.3, 0.14), Vector3(px, 1.15, -6.2), mat_wall, true)
 		_add_3d_box(track_root, Vector3(0.75, 0.12, 0.26), Vector3(px, 2.3, -5.95), _make_mat(Color("#fef9c3"), 0.0, 0.2, 2.5), false)
+
+	# 4B. Pórtico de Largada F1 com 5 luzes (vermelho na preparação -> verde na largada!)
+	mat_light_red = _make_mat(Color("#ef4444"), 0.1, 0.2, 2.8)
+	mat_light_green = _make_mat(Color("#22c55e"), 0.1, 0.2, 3.2)
+	_add_3d_box(track_root, Vector3(0.22, 2.6, 0.22), Vector3(-8.25, 1.3, 0.0), mat_wall, true)
+	_add_3d_box(track_root, Vector3(0.22, 2.6, 0.22), Vector3(8.25, 1.3, 0.0), mat_wall, true)
+	_add_3d_box(track_root, Vector3(16.7, 0.26, 0.34), Vector3(0.0, 2.55, 0.0), _make_mat(Color("#0f172a"), 0.4, 0.4), true)
+	gantry_lights.clear()
+	for li in range(5):
+		var lx: float = -2.0 + li * 1.0
+		var light_box := _add_3d_box(track_root, Vector3(0.38, 0.22, 0.40), Vector3(lx, 2.48, 0.0), mat_light_red, false)
+		gantry_lights.append(light_box)
+
+	# 4C. Arquibancada 3D ao fundo com torcida colorida animada!
+	var mat_stand := _make_mat(Color("#1e293b"), 0.2, 0.75)
+	var crowd_colors: Array[Color] = [
+		Color("#f43f5e"), Color("#38bdf8"), Color("#facc15"),
+		Color("#22c55e"), Color("#f97316"), Color("#e2e8f0"),
+	]
+	crowd_nodes.clear()
+	for tier in range(3):
+		var tz: float = -7.0 - tier * 0.78
+		var ty: float = 0.38 + tier * 0.46
+		_add_3d_box(track_root, Vector3(15.2, 0.35, 0.74), Vector3(0.0, ty, tz), mat_stand, true)
+		for si in range(16):
+			var sx: float = -6.8 + si * 0.90 + randf_range(-0.15, 0.15)
+			var col: Color = crowd_colors[(si + tier * 3) % crowd_colors.size()]
+			var spec := _add_3d_box(track_root, Vector3(0.24, 0.34, 0.22), Vector3(sx, ty + 0.34, tz), _make_mat(col, 0.1, 0.6), false)
+			crowd_nodes.append({"node": spec, "base_y": ty + 0.34, "phase": randf() * TAU})
 
 	# 5. Linha de Chegada Quadriculada horizontal dividindo Adversário (rows 0-2) e Jogador (rows 3-5)!
 	var sq: float = 0.36
@@ -501,10 +544,43 @@ func _handle_pointer_up(p3: Vector3) -> void:
 
 # ================= SINCRONIZAÇÃO 3D E VFX ELABORADOS =================
 
+func add_camera_shake(intensity: float) -> void:
+	_shake_trauma = minf(1.0, _shake_trauma + intensity)
+
+
+func trigger_crowd_cheer(intensity: float) -> void:
+	_crowd_cheer_timer = maxf(_crowd_cheer_timer, 1.4 * intensity)
+
+
 func sync_3d_scene(dt: float) -> void:
 	if engine_ref == null:
 		return
 	_vfx_clock += dt
+
+	# 0. Câmera dinâmica (zoom sutil no combate + Camera Shake 3D!)
+	var desired_cam: Vector3 = Vector3(0.0, 13.4, 12.6) if engine_ref.phase == "combat" else _cam_base_pos
+	var cur_base: Vector3 = camera.position.lerp(desired_cam, minf(1.0, dt * 3.5))
+	var shake_off := Vector3.ZERO
+	if _shake_trauma > 0.0:
+		_shake_trauma = maxf(0.0, _shake_trauma - dt * 2.4)
+		var mag: float = _shake_trauma * _shake_trauma * 0.48
+		shake_off = Vector3(randf_range(-mag, mag), randf_range(-mag * 0.5, mag * 0.5), randf_range(-mag, mag))
+	camera.position = cur_base + shake_off
+	camera.look_at(_cam_target, Vector3.UP)
+
+	# 0B. Semáforo F1 (vermelho na preparação -> verde brilhante na largada!)
+	var g_mat: StandardMaterial3D = mat_light_green if engine_ref.phase == "combat" else mat_light_red
+	for lb in gantry_lights:
+		lb.material_override = g_mat
+
+	# 0C. Torcida animada na arquibancada (pula alto nas explosões e vitórias!)
+	if _crowd_cheer_timer > 0.0:
+		_crowd_cheer_timer = maxf(0.0, _crowd_cheer_timer - dt)
+	var cheer_amp: float = 0.22 if _crowd_cheer_timer > 0.0 else 0.03
+	var cheer_spd: float = 14.0 if _crowd_cheer_timer > 0.0 else 3.2
+	for entry in crowd_nodes:
+		var n: MeshInstance3D = entry["node"]
+		n.position.y = entry["base_y"] + absf(sin(_vfx_clock * cheer_spd + entry["phase"])) * cheer_amp
 
 	# 1. Atualiza destaques dos hexágonos 3D
 	var is_prep: bool = engine_ref.phase == "prep"
@@ -566,7 +642,10 @@ func sync_3d_scene(dt: float) -> void:
 			u["shield"] > 0.0,
 			u["stun_timer"] > 0.0,
 			u["hit_flash"],
-			u["jump_height"]
+			u["jump_height"],
+			u.get("attack_anim", 0.0),
+			u.get("cast_anim", 0.0),
+			u["range"] <= 1
 		)
 
 	for i in range(GameData.BENCH_SIZE):
@@ -624,6 +703,28 @@ func _ensure_car_model(u: Dictionary) -> CarModel3D:
 func _rebuild_vfx_3d() -> void:
 	for child in vfx_root.get_children():
 		child.queue_free()
+
+	# 0. Marcas de pneu 3D e marcas de queimado de explosões no asfalto
+	for t in engine_ref.tire_tracks:
+		var a3: Vector3 = logical_to_3d(t["a"])
+		var b3: Vector3 = logical_to_3d(t["b"])
+		var dist: float = a3.distance_to(b3)
+		if dist > 0.04:
+			var mark := _add_3d_box(vfx_root, Vector3(dist, 0.012, 0.14), (a3 + b3) * 0.5 + Vector3(0, 0.02, 0), _make_mat(Color(0.03, 0.04, 0.06, t["alpha"]), 0.0, 0.95, 0.0, true), false)
+			mark.rotation.y = -atan2(b3.z - a3.z, b3.x - a3.x)
+
+	for sc in engine_ref.scorch_marks:
+		var p3: Vector3 = logical_to_3d(sc["pos"])
+		var sm := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = sc["radius"] * PX_TO_3D
+		cyl.bottom_radius = cyl.top_radius
+		cyl.height = 0.02
+		sm.mesh = cyl
+		sm.position = Vector3(p3.x, 0.022, p3.z)
+		sm.material_override = _make_mat(Color(0.04, 0.03, 0.03, sc["alpha"]), 0.0, 0.98, 0.0, true)
+		sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		vfx_root.add_child(sm)
 
 	# 1. Zonas de efeito 3D elaboradas na pista
 	for hz in engine_ref.hazards:
