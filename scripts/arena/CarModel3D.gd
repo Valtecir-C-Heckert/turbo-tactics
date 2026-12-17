@@ -30,6 +30,8 @@ var stun_ring: MeshInstance3D
 var flame_l: MeshInstance3D
 var flame_r: MeshInstance3D
 var muzzle_flash: MeshInstance3D
+var contact_shadow: MeshInstance3D
+var headlight_root: Node3D
 
 var _wheel_spin: float = 0.0
 var _base_star_scale: float = 1.0
@@ -45,6 +47,8 @@ static var _mat_flame: StandardMaterial3D
 static var _mat_muzzle: StandardMaterial3D
 static var _mat_shield: StandardMaterial3D
 static var _mat_stun: StandardMaterial3D
+static var _mat_contact_shadow: StandardMaterial3D
+static var _mat_headlight: StandardMaterial3D
 
 
 static func _ensure_shared_mats() -> void:
@@ -83,6 +87,28 @@ static func _ensure_shared_mats() -> void:
 	_mat_shield = _create_mat(Color("#38bdf8", 0.22), 0.1, 0.15, 1.0, true)
 	_mat_shield.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_mat_stun = _create_mat(Color("#38bdf8"), 0.0, 0.2, 2.4, false)
+
+	# Sombra de contato macia sob os pneus
+	_mat_contact_shadow = StandardMaterial3D.new()
+	var puff_tex = load("res://assets/textures/vfx_soft_puff.png")
+	if puff_tex is Texture2D:
+		_mat_contact_shadow.albedo_texture = puff_tex
+	_mat_contact_shadow.albedo_color = Color(0.02, 0.01, 0.01, 0.68)
+	_mat_contact_shadow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_contact_shadow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_contact_shadow.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+
+	# Feixe discreto de farol projetado no asfalto
+	_mat_headlight = StandardMaterial3D.new()
+	var jet_tex = load("res://assets/textures/vfx_flame_jet.png")
+	if jet_tex is Texture2D:
+		_mat_headlight.albedo_texture = jet_tex
+	_mat_headlight.albedo_color = Color(1.0, 0.92, 0.74, 0.16)
+	_mat_headlight.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_headlight.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_mat_headlight.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_headlight.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_headlight.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 
 
 static func _create_mat(col: Color, metallic: float = 0.4, roughness: float = 0.35, emission: float = 0.0, alpha: bool = false) -> StandardMaterial3D:
@@ -267,6 +293,32 @@ func _build_model(bp: Dictionary, star: int) -> void:
 	# Aplica blindagem, aríetes com espinhos e armas Mad Max específicas de cada carro!
 	_attach_madmax_kitbash(chassis)
 
+	# Sombra de contato suave sob os pneus (fica no asfalto mesmo durante saltos)
+	contact_shadow = MeshInstance3D.new()
+	var sh_q := QuadMesh.new()
+	sh_q.size = Vector2(1.75 * _base_star_scale, 1.18 * _base_star_scale)
+	sh_q.orientation = PlaneMesh.FACE_Y
+	contact_shadow.mesh = sh_q
+	contact_shadow.position = Vector3(0.0, 0.018, 0.0)
+	contact_shadow.material_override = _mat_contact_shadow
+	contact_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(contact_shadow)
+
+	# Feixe discreto de faróis projetado no asfalto à frente do carro
+	headlight_root = Node3D.new()
+	var hl_q := QuadMesh.new()
+	hl_q.size = Vector2(0.85 * _base_star_scale, 0.34 * _base_star_scale)
+	hl_q.orientation = PlaneMesh.FACE_Y
+	for hz_sign in [-1.0, 1.0]:
+		var hl := MeshInstance3D.new()
+		hl.mesh = hl_q
+		hl.position = Vector3(1.02 * _base_star_scale, 0.032, hz_sign * 0.22 * _base_star_scale)
+		hl.rotation_degrees.y = 180.0
+		hl.material_override = _mat_headlight
+		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		headlight_root.add_child(hl)
+	add_child(headlight_root)
+
 	# Aro discreto de estrela no chão (2★ âmbar, 3★ dourado)
 	if star >= 2:
 		var aura_col := Color("#facc15", 0.78) if star == 3 else Color("#f97316", 0.62)
@@ -380,11 +432,18 @@ func sync_visual_state(
 		muzzle_flash.visible = false
 		shield_mesh.visible = false
 		stun_ring.visible = false
+		if headlight_root != null:
+			headlight_root.visible = false
 		for mi in mesh_instances:
 			mi.material_override = _mat_charred
 		return
 
 	chassis_root.position.y = jump_height * 2.2
+	if contact_shadow != null:
+		var sh_sc: float = clampf(1.0 - jump_height * 0.35, 0.55, 1.0)
+		contact_shadow.scale = Vector3(sh_sc, 1.0, sh_sc)
+	if headlight_root != null:
+		headlight_root.visible = jump_height < 0.08
 	# Pitch suave para salto (Fusca Baja) OU empinada V8 (Camaro Dragster)
 	var pitch: float = 0.0
 	if jump_height > 0.01:

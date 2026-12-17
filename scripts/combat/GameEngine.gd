@@ -926,18 +926,35 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 			caster["jump_damage"] = power
 
 		"oil_slick":
-			# Opala SS: derrama poça de óleo no asfalto
-			hazards.append({
-				"type": "oil",
+			# Opala SS: arremessa um barril de óleo 3D em arco que estoura no alvo formando poça iridescente!
+			var aim_dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
+			projectiles.append({
 				"owner": caster["owner"],
 				"source_uid": caster["uid"],
-				"pos": target["pos"],
-				"radius": 92.0,
-				"power": power / 5.0,
-				"life": 5.0,
-				"tick_cd": 0.0,
+				"target_uid": "",
+				"pos": caster["pos"],
+				"vel": aim_dir * 320.0,
+				"speed": 320.0,
+				"damage": 0.0,
+				"color": Color("#334155"),
+				"radius": 10.0,
+				"style": "oil_barrel",
+				"piercing": false,
+				"hit_uids": [],
+				"splash_radius": 0.0,
+				"is_ability": true,
+				"life": 1.0,
+				"is_arc": true,
+				"arc_start": caster["pos"],
+				"arc_target": target["pos"],
+				"arc_t": 0.0,
+				"arc_dur": 0.46,
+				"arc_height": 2.4,
+				"height": 0.0,
+				"oil_power": power / 5.0,
+				"oil_radius": 92.0,
 			})
-			_spawn_particles(target["pos"], Color("#1e293b"), 14, 90.0)
+			_spawn_particles(caster["pos"], Color("#64748b"), 8, 95.0)
 
 		"gravel_cone":
 			# Lancer Evo: rajada de 5 pedras em cone
@@ -1025,16 +1042,18 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 			_spawn_particles(caster["pos"], Color("#fde047"), 14, 130.0)
 
 		"emp_blink":
-			# DeLorean 88: sobrecarga das bobinas Tesla paralisando inimigos
+			# DeLorean 88: domo 3D Fresnel elétrico expandindo + faíscas ciano nos inimigos atordoados!
 			sfx_event.emit("emp")
-			shockwaves.append({"pos": caster["pos"], "radius": 12.0, "max_radius": 150.0, "color": Color("#06b6d4"), "alpha": 1.0, "width": 5.0})
+			shockwaves.append({"pos": caster["pos"], "radius": 12.0, "max_radius": 155.0, "color": Color("#06b6d4"), "alpha": 1.0, "width": 5.0, "style": "emp_dome"})
+			_spawn_particles(caster["pos"], Color("#67e8f9"), 16, 155.0)
 			for foe in combat_units:
 				if not foe["alive"] or foe["owner"] == caster["owner"]:
 					continue
-				if foe["pos"].distance_to(caster["pos"]) <= 150.0:
+				if foe["pos"].distance_to(caster["pos"]) <= 155.0:
 					_apply_damage(caster, foe, power, true)
 					foe["stun_timer"] = maxf(foe["stun_timer"], 1.6)
-					_spawn_particles(foe["pos"], Color("#06b6d4"), 12, 130.0)
+					_spawn_particles(foe["pos"], Color("#22d3ee"), 14, 135.0)
+					_spawn_particles(foe["pos"], Color("#e0f2fe"), 6, 95.0)
 
 		"smoke_boost":
 			# Skyline R34: cortina de fumaça acelerando aliados + rajada
@@ -1085,7 +1104,7 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 				})
 
 		"drs_barrage":
-			# F1 Monoposto: DRS +85% Vel Atk + 2 lâminas supersônicas
+			# F1 Monoposto: DRS +85% Vel Atk + 2 lâminas supersônicas elétricas
 			caster["boost_timer"] = 4.0
 			caster["boost_as"] = maxf(caster["boost_as"], 0.85)
 			sfx_event.emit("emp")
@@ -1111,10 +1130,11 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 				})
 
 		"vacuum_nova":
-			# Bugatti Hyper: escudo + puxão suave pela turbina de vácuo + detonação
+			# Bugatti Hyper: escudo + puxão suave pela turbina de vácuo + domo elétrico Fresnel
 			caster["shield"] += power
 			sfx_event.emit("emp")
-			shockwaves.append({"pos": caster["pos"], "radius": 14.0, "max_radius": 165.0, "color": Color("#38bdf8"), "alpha": 1.0, "width": 4.5})
+			shockwaves.append({"pos": caster["pos"], "radius": 14.0, "max_radius": 168.0, "color": Color("#38bdf8"), "alpha": 1.0, "width": 4.5, "style": "vacuum_dome"})
+			_spawn_particles(caster["pos"], Color("#38bdf8"), 18, 160.0)
 			for foe in combat_units:
 				if not foe["alive"] or foe["owner"] == caster["owner"]:
 					continue
@@ -1124,6 +1144,7 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 					foe["pull_timer"] = 0.32
 					_apply_damage(caster, foe, roundf(power * 0.9), true)
 					foe["stun_timer"] = maxf(foe["stun_timer"], 1.0)
+					_spawn_particles(foe["pos"], Color("#60a5fa"), 10, 120.0)
 
 
 func _on_jump_landed(u: Dictionary) -> void:
@@ -1172,6 +1193,32 @@ func _update_hazards(dt: float) -> void:
 func _update_projectiles(dt: float) -> void:
 	for i in range(projectiles.size() - 1, -1, -1):
 		var p: Dictionary = projectiles[i]
+
+		# Projétil em arco parabólico (barril de óleo do Opala SS!)
+		if p.get("is_arc", false):
+			p["arc_t"] = minf(1.0, p["arc_t"] + dt / maxf(0.05, p["arc_dur"]))
+			p["pos"] = p["arc_start"].lerp(p["arc_target"], p["arc_t"])
+			p["height"] = sin(p["arc_t"] * PI) * p["arc_height"]
+			if p["arc_t"] >= 1.0:
+				var dest: Vector2 = p["arc_target"]
+				hazards.append({
+					"type": "oil",
+					"owner": p["owner"],
+					"source_uid": p["source_uid"],
+					"pos": dest,
+					"radius": p.get("oil_radius", 92.0),
+					"power": p.get("oil_power", 20.0),
+					"life": 5.0,
+					"tick_cd": 0.0,
+				})
+				shockwaves.append({"pos": dest, "radius": 10.0, "max_radius": p.get("oil_radius", 92.0), "color": Color("#2dd4bf"), "alpha": 0.85, "width": 3.0})
+				_spawn_particles(dest, Color("#1e293b"), 18, 125.0)
+				_spawn_particles(dest, Color("#7c3aed"), 8, 95.0)
+				sfx_event.emit("hit")
+				camera_shake_requested.emit(0.18)
+				projectiles.remove_at(i)
+			continue
+
 		p["life"] -= dt
 		if p["life"] <= 0.0:
 			projectiles.remove_at(i)
@@ -1196,6 +1243,13 @@ func _update_projectiles(dt: float) -> void:
 				_apply_damage(src, foe, p["damage"], p["is_ability"])
 				_spawn_particles(p["pos"], p["color"], 10 if p["is_ability"] else 5, 100.0)
 				if p["splash_radius"] > 0.0:
+					# Explosão em camadas para mísseis/foguetes
+					shockwaves.append({"pos": foe["pos"], "radius": 8.0, "max_radius": p["splash_radius"], "color": Color("#f97316"), "alpha": 0.95, "width": 3.5})
+					_spawn_particles(foe["pos"], Color("#fde047"), 10, 140.0)
+					_spawn_particles(foe["pos"], Color("#1e293b"), 10, 85.0)
+					scorch_marks.append({"pos": foe["pos"], "radius": 26.0, "alpha": 0.65})
+					sfx_event.emit("explosion")
+					camera_shake_requested.emit(0.24)
 					for near in combat_units:
 						if near["alive"] and near["owner"] != p["owner"] and near["uid"] != foe["uid"]:
 							if near["pos"].distance_to(foe["pos"]) <= p["splash_radius"]:

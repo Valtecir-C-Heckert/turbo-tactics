@@ -10,6 +10,7 @@ extends Node3D
 const MAX_PARTICLES: int = 240
 const MAX_TRACKS: int = 160
 const MAX_SHOCKWAVES: int = 12
+const MAX_DOMES: int = 10
 const MAX_PROJECTILES: int = 28
 const MAX_HAZARDS: int = 12
 const MAX_HOOKS: int = 4
@@ -19,6 +20,7 @@ var _mm_particles: MultiMesh
 var _mm_tracks: MultiMesh
 
 var _shockwave_pool: Array[Dictionary] = []
+var _dome_pool: Array[Dictionary] = []
 var _proj_pool: Array[Dictionary] = []
 var _hazard_pool: Array[Dictionary] = []
 var _hook_pool: Array[Dictionary] = []
@@ -30,6 +32,8 @@ var _tex_oil: Texture2D
 var _tex_pit: Texture2D
 var _tex_shock: Texture2D
 var _tex_flame_jet: Texture2D
+var _tex_rust: Texture2D
+var _tex_hazard: Texture2D
 
 var _clock: float = 0.0
 
@@ -41,19 +45,23 @@ func _ready() -> void:
 	_tex_pit = load("res://assets/textures/vfx_pit_holo.png")
 	_tex_shock = load("res://assets/textures/vfx_shockwave.png")
 	_tex_flame_jet = load("res://assets/textures/vfx_flame_jet.png")
+	_tex_rust = load("res://assets/textures/rusted_steel.png")
+	_tex_hazard = load("res://assets/textures/hazard_stripe.png")
 
 	_init_multimeshes()
 	_init_shockwave_pool()
+	_init_dome_pool()
 	_init_projectile_pool()
 	_init_hazard_pool()
 	_init_hook_pool()
 	_init_scorch_pool()
 
 
-func _make_shader_mat(path: String, tex: Texture2D, tint: Color = Color(1, 1, 1, 1)) -> ShaderMaterial:
+func _make_shader_mat(path: String, tex: Texture2D = null, tint: Color = Color(1, 1, 1, 1)) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load(path)
-	m.set_shader_parameter("tex", tex)
+	if tex != null:
+		m.set_shader_parameter("tex", tex)
 	m.set_shader_parameter("tint", tint)
 	return m
 
@@ -140,8 +148,27 @@ func _init_shockwave_pool() -> void:
 		_shockwave_pool.append({"node": mi, "mat": mat})
 
 
+func _init_dome_pool() -> void:
+	# Domos 3D Fresnel elétricos (DeLorean 88 EMP e Bugatti Hyper Turbina de Vácuo)
+	var dome_mesh := SphereMesh.new()
+	dome_mesh.radius = 1.0
+	dome_mesh.height = 1.05
+	dome_mesh.is_hemisphere = true
+	dome_mesh.radial_segments = 24
+	dome_mesh.rings = 12
+	for i in range(MAX_DOMES):
+		var mi := MeshInstance3D.new()
+		mi.mesh = dome_mesh
+		var mat: ShaderMaterial = _make_shader_mat("res://assets/shaders/electric_emp.gdshader", null, Color(0.25, 0.9, 1.5, 0.9))
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		add_child(mi)
+		_dome_pool.append({"node": mi, "mat": mat})
+
+
 func _make_crossed_plume(length: float, width: float, mat: Material) -> Node3D:
-	# Dois planos cruzados (horizontal + vertical) com textura de jato de fogo/plasma!
+	# Dois planos cruzados (horizontal + vertical) com textura/shader de fogo ou plasma!
 	var holder := Node3D.new()
 	var qh := QuadMesh.new()
 	qh.size = Vector2(length, width)
@@ -172,11 +199,27 @@ func _init_projectile_pool() -> void:
 	mat_rocket_tip.albedo_color = Color("#dc2626")
 	mat_rocket_tip.roughness = 0.35
 
-	var mat_flame_plume := _make_tex_vfx_mat(_tex_flame_jet, Color(1.3, 1.0, 0.8, 1.0), true, true)
-	var mat_blade_plume := _make_tex_vfx_mat(_tex_flame_jet, Color(0.25, 1.1, 1.45, 1.0), true, true)
+	# Shaders GLSL em chamas V8/foguetes (fire_dissolve) e lâminas DRS (electric_emp)
+	var mat_flame_plume: Material = _make_shader_mat("res://assets/shaders/fire_dissolve.gdshader", _tex_flame_jet, Color(1.25, 0.98, 0.82, 0.98))
+	var mat_blade_plume: Material = _make_shader_mat("res://assets/shaders/electric_emp.gdshader", null, Color(0.22, 0.95, 1.55, 0.95))
 	var mat_gravel := StandardMaterial3D.new()
 	mat_gravel.albedo_color = Color("#78716c")
 	mat_gravel.roughness = 0.92
+
+	# Materiais do barril 3D enferrujado arremessado em arco pelo Opala SS
+	var mat_barrel_rust := StandardMaterial3D.new()
+	if _tex_rust != null:
+		mat_barrel_rust.albedo_texture = _tex_rust
+	else:
+		mat_barrel_rust.albedo_color = Color("#7c4328")
+	mat_barrel_rust.metallic = 0.62
+	mat_barrel_rust.roughness = 0.58
+	var mat_barrel_band := StandardMaterial3D.new()
+	if _tex_hazard != null:
+		mat_barrel_band.albedo_texture = _tex_hazard
+	else:
+		mat_barrel_band.albedo_color = Color("#eab308")
+	mat_barrel_band.roughness = 0.55
 
 	var cyl_r := CylinderMesh.new()
 	cyl_r.top_radius = 0.065
@@ -196,6 +239,17 @@ func _init_projectile_pool() -> void:
 	sph_gravel.radial_segments = 7
 	sph_gravel.rings = 4
 
+	var cyl_barrel := CylinderMesh.new()
+	cyl_barrel.top_radius = 0.17
+	cyl_barrel.bottom_radius = 0.17
+	cyl_barrel.height = 0.42
+	cyl_barrel.radial_segments = 10
+	var cyl_band := CylinderMesh.new()
+	cyl_band.top_radius = 0.18
+	cyl_band.bottom_radius = 0.18
+	cyl_band.height = 0.14
+	cyl_band.radial_segments = 10
+
 	for i in range(MAX_PROJECTILES):
 		var root := Node3D.new()
 		root.visible = false
@@ -206,7 +260,7 @@ func _init_projectile_pool() -> void:
 		var bolt := _make_crossed_plume(0.65, 0.24, mat_bolt)
 		root.add_child(bolt)
 
-		# 2. Míssil 3D com pluma de fogo texturizada (Interceptor V12)
+		# 2. Míssil 3D com pluma de fogo GLSL (Interceptor V12)
 		var rocket := Node3D.new()
 		var rb := MeshInstance3D.new()
 		rb.mesh = cyl_r
@@ -219,17 +273,17 @@ func _init_projectile_pool() -> void:
 		rt.rotation_degrees = Vector3(0, 0, -90)
 		rt.material_override = mat_rocket_tip
 		rocket.add_child(rt)
-		var r_plume := _make_crossed_plume(0.75, 0.34, mat_flame_plume)
-		r_plume.position = Vector3(-0.55, 0, 0)
+		var r_plume := _make_crossed_plume(0.78, 0.36, mat_flame_plume)
+		r_plume.position = Vector3(-0.56, 0, 0)
 		rocket.add_child(r_plume)
 		root.add_child(rocket)
 
-		# 3. Torrente Lança-Chamas V8 (Camaro Dragster)
-		var flame := _make_crossed_plume(1.75, 0.78, mat_flame_plume)
+		# 3. Torrente Lança-Chamas V8 com shader GLSL (Camaro Dragster)
+		var flame := _make_crossed_plume(1.85, 0.82, mat_flame_plume)
 		root.add_child(flame)
 
-		# 4. Lâmina Supersônica DRS (F1 Monoposto)
-		var blade := _make_crossed_plume(1.35, 0.62, mat_blade_plume)
+		# 4. Lâmina Supersônica DRS com shader elétrico GLSL (F1 Monoposto)
+		var blade := _make_crossed_plume(1.42, 0.64, mat_blade_plume)
 		root.add_child(blade)
 
 		# 5. Estilhaço de sucata (Lancer Evo)
@@ -238,6 +292,19 @@ func _init_projectile_pool() -> void:
 		gravel.material_override = mat_gravel
 		root.add_child(gravel)
 
+		# 6. Barril 3D enferrujado arremessado em arco (Opala SS)
+		var barrel := Node3D.new()
+		var bb := MeshInstance3D.new()
+		bb.mesh = cyl_barrel
+		bb.material_override = mat_barrel_rust
+		bb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		barrel.add_child(bb)
+		var bband := MeshInstance3D.new()
+		bband.mesh = cyl_band
+		bband.material_override = mat_barrel_band
+		barrel.add_child(bband)
+		root.add_child(barrel)
+
 		_proj_pool.append({
 			"root": root,
 			"bolt": bolt,
@@ -245,6 +312,7 @@ func _init_projectile_pool() -> void:
 			"flame": flame,
 			"blade": blade,
 			"gravel": gravel,
+			"barrel": barrel,
 			"mat_bolt": mat_bolt,
 		})
 
@@ -390,7 +458,8 @@ func sync_from_engine(engine_ref: Variant, px_to_3d: float, dt: float) -> void:
 		_mm_tracks.set_instance_transform(i, Transform3D(basis, (a3 + b3) * 0.5))
 		_mm_tracks.set_instance_color(i, Color(0.03, 0.04, 0.06, tr["alpha"]))
 
-	# 3. Ondas de choque texturizadas
+	# 3. Ondas de choque texturizadas + Domos 3D Fresnel elétricos (DeLorean/Bugatti)
+	var dome_idx: int = 0
 	for i in range(MAX_SHOCKWAVES):
 		var entry: Dictionary = _shockwave_pool[i]
 		if i < engine_ref.shockwaves.size():
@@ -403,17 +472,36 @@ func sync_from_engine(engine_ref: Variant, px_to_3d: float, dt: float) -> void:
 			n.rotation.y = _clock * 2.5
 			var m: StandardMaterial3D = entry["mat"]
 			m.albedo_color = Color(sw["color"].r * 1.3, sw["color"].g * 1.3, sw["color"].b * 1.3, sw["alpha"])
+
+			var sw_style: String = sw.get("style", "ring")
+			if (sw_style == "emp_dome" or sw_style == "vacuum_dome") and dome_idx < MAX_DOMES:
+				var de: Dictionary = _dome_pool[dome_idx]
+				dome_idx += 1
+				var dn: MeshInstance3D = de["node"]
+				dn.visible = true
+				dn.position = Vector3(sw["pos"].x * px_to_3d, 0.02, sw["pos"].y * px_to_3d)
+				var h_scale: float = r3 * (0.72 if sw_style == "emp_dome" else 0.62)
+				dn.scale = Vector3(r3, h_scale, r3)
+				dn.rotation.y = _clock * (3.2 if sw_style == "emp_dome" else -5.5)
+				var dm: ShaderMaterial = de["mat"]
+				var col_d: Color = Color(0.20, 0.92, 1.55, sw["alpha"]) if sw_style == "emp_dome" else Color(0.35, 0.68, 1.60, sw["alpha"])
+				dm.set_shader_parameter("tint", col_d)
+				dm.set_shader_parameter("intensity", 0.55 + sw["alpha"] * 0.95)
 		else:
 			entry["node"].visible = false
 
-	# 4. Projéteis com plumas texturizadas
+	for di in range(dome_idx, MAX_DOMES):
+		_dome_pool[di]["node"].visible = false
+
+	# 4. Projéteis com shaders GLSL e barril 3D em arco
 	for i in range(MAX_PROJECTILES):
 		var pe: Dictionary = _proj_pool[i]
 		if i < engine_ref.projectiles.size():
 			var prj: Dictionary = engine_ref.projectiles[i]
 			var root: Node3D = pe["root"]
 			root.visible = true
-			root.position = Vector3(prj["pos"].x * px_to_3d, 0.42, prj["pos"].y * px_to_3d)
+			var h_off: float = prj.get("height", 0.0)
+			root.position = Vector3(prj["pos"].x * px_to_3d, 0.42 + h_off, prj["pos"].y * px_to_3d)
 			root.rotation.y = -atan2(prj["vel"].y, prj["vel"].x)
 
 			var style: String = prj.get("style", "bolt")
@@ -422,8 +510,12 @@ func sync_from_engine(engine_ref: Variant, px_to_3d: float, dt: float) -> void:
 			pe["flame"].visible = (style == "flame")
 			pe["blade"].visible = (style == "blade")
 			pe["gravel"].visible = (style == "gravel")
+			pe["barrel"].visible = (style == "oil_barrel")
 			if style == "bolt":
 				pe["mat_bolt"].albedo_color = prj["color"]
+			elif style == "oil_barrel":
+				pe["barrel"].rotation.x = _clock * 9.5
+				pe["barrel"].rotation.z = _clock * 6.5
 		else:
 			pe["root"].visible = false
 

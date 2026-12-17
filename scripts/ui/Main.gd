@@ -1,32 +1,40 @@
 extends Control
 
 ## Controlador principal do Turbo Tactics (Godot 4.3+).
-## Layout estritamente sem sobreposições:
-##  - Topo (46px): Barra de telemetria + mensagens de status (nunca tampa a pista!)
-##  - Meio: [Sinergias 185px] | [Pista de Corrida + Pit Lane] | [Detalhes / Dano 220px]
-##  - Rodapé (138px): Dock da Loja TFT (Nível/XP/Reroll + 5 Cartas)
+## Layout Fullscreen Estilo TFT (arena 3D ocupa 100% da tela, HUD flutuante unificada):
+##  - Topo central: Pílula compacta (Volta • HP • Sequência • ▶ LARGADA / ⚡1x-2x)
+##  - Topo direito: 2 botões discretos (🔊 Som e ↻ Reiniciar)
+##  - Esquerda: Pílulas flutuantes compactas de Sinergias (sem caixa gigante opaca)
+##  - Direita: Livre na preparação (card flutuante só ao clicar num carro, com ✕); Medidor de Dano no combate
+##  - Rodapé central: Dock Unificado TFT (Ouro + Nível/XP + Reroll + Probabilidades + 5 Cartas 3D)
 
 var engine: GameEngine
-var insp_panel: PanelContainer
 var arena: TrackArena3D
 var audio: AudioManager
 
-# Referências de UI
+# Referências de HUD
 var lbl_round: Label
-var lbl_status: Label
 var lbl_hp: Label
 var bar_hp: ProgressBar
-var lbl_gold: Label
+var lbl_streak: Label
 var btn_combat: Button
 var btn_speed: Button
 var btn_mute: Button
 
+var status_pill: PanelContainer
+var lbl_status: Label
+var _status_tween: Tween = null
+
 var lbl_board_count: Label
 var synergies_box: VBoxContainer
+
+var insp_panel: PanelContainer
 var inspector_title: Label
+var btn_insp_close: Button
 var inspector_box: VBoxContainer
 
 var lbl_level: Label
+var lbl_gold: Label
 var bar_xp: ProgressBar
 var btn_xp: Button
 var btn_reroll: Button
@@ -92,19 +100,31 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_E:
 				if engine.selected_uid != "":
 					engine.sell_unit(engine.selected_uid)
+			KEY_R:
+				if arena != null:
+					arena.reset_zoom()
+			KEY_ESCAPE:
+				if engine.selected_uid != "":
+					engine.selected_uid = ""
+					_refresh_inspector()
 
 
 func _on_status_message(text: String, color: Color) -> void:
-	if lbl_status != null:
-		lbl_status.text = text
-		lbl_status.add_theme_color_override("font_color", color)
-		lbl_status.modulate.a = 1.0
-		var tw := create_tween()
-		tw.tween_interval(2.5)
-		tw.tween_property(lbl_status, "modulate:a", 0.0, 0.8)
+	if lbl_status == null or status_pill == null:
+		return
+	if _status_tween != null and _status_tween.is_valid():
+		_status_tween.kill()
+	lbl_status.text = text
+	lbl_status.add_theme_color_override("font_color", color)
+	status_pill.visible = true
+	status_pill.modulate.a = 1.0
+	_status_tween = create_tween()
+	_status_tween.tween_interval(2.5)
+	_status_tween.tween_property(status_pill, "modulate:a", 0.0, 0.55)
+	_status_tween.tween_callback(func(): status_pill.visible = false)
 
 
-# ================= CONSTRUÇÃO DA UI LIMPA =================
+# ================= ESTILOS DA HUD UNIFICADA =================
 
 func _make_panel_style(bg: Color, border: Color = Color("#1e293b"), radius: int = 8) -> StyleBoxFlat:
 	var st := StyleBoxFlat.new()
@@ -114,22 +134,37 @@ func _make_panel_style(bg: Color, border: Color = Color("#1e293b"), radius: int 
 	st.set_corner_radius_all(radius)
 	st.content_margin_left = 10
 	st.content_margin_right = 10
-	st.content_margin_top = 8
-	st.content_margin_bottom = 8
+	st.content_margin_top = 7
+	st.content_margin_bottom = 7
 	return st
 
 
-func _style_button(btn: Button, bg: Color, border: Color, text_col: Color = Color.WHITE) -> void:
-	var normal := _make_panel_style(bg, border, 7)
+func _make_glass_style(alpha: float = 0.84, border: Color = Color("#f59e0b", 0.30), radius: int = 12) -> StyleBoxFlat:
+	var st := _make_panel_style(Color(0.047, 0.063, 0.094, alpha), border, radius)
+	st.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	st.shadow_size = 8
+	return st
+
+
+func _style_button(btn: Button, bg: Color, border: Color, text_col: Color = Color.WHITE, radius: int = 7) -> void:
+	var normal := _make_panel_style(bg, border, radius)
+	normal.content_margin_left = 8
+	normal.content_margin_right = 8
 	normal.content_margin_top = 4
 	normal.content_margin_bottom = 4
-	var hover := _make_panel_style(bg.lightened(0.14), border.lightened(0.18), 7)
+	var hover := _make_panel_style(bg.lightened(0.14), border.lightened(0.18), radius)
+	hover.content_margin_left = 8
+	hover.content_margin_right = 8
 	hover.content_margin_top = 4
 	hover.content_margin_bottom = 4
-	var pressed := _make_panel_style(bg.darkened(0.12), border, 7)
+	var pressed := _make_panel_style(bg.darkened(0.12), border, radius)
+	pressed.content_margin_left = 8
+	pressed.content_margin_right = 8
 	pressed.content_margin_top = 4
 	pressed.content_margin_bottom = 4
-	var disabled := _make_panel_style(Color("#1e293b", 0.55), Color("#334155", 0.45), 7)
+	var disabled := _make_panel_style(Color("#1e293b", 0.55), Color("#334155", 0.45), radius)
+	disabled.content_margin_left = 8
+	disabled.content_margin_right = 8
 	disabled.content_margin_top = 4
 	disabled.content_margin_bottom = 4
 
@@ -154,15 +189,10 @@ func _style_bar(bar: ProgressBar, fill_col: Color) -> void:
 	bar.add_theme_stylebox_override("fill", fill)
 
 
-func _glass(radius: int = 12) -> StyleBoxFlat:
-	var st := _make_panel_style(Color(0.06, 0.07, 0.10, 0.62), Color(1, 1, 1, 0.10), radius)
-	st.shadow_color = Color(0, 0, 0, 0.35)
-	st.shadow_size = 6
-	return st
-
+# ================= CONSTRUÇÃO DA HUD FULLSCREEN ESTILO TFT =================
 
 func _build_ui() -> void:
-	# Fundo base
+	# 0. ARENA 3D FULLSCREEN (100% da janela!)
 	arena = TrackArena3D.new()
 	arena.set_anchors_preset(Control.PRESET_FULL_RECT)
 	arena.unit_selected.connect(func(uid: String):
@@ -176,39 +206,38 @@ func _build_ui() -> void:
 	arena.unit_sold.connect(func(uid: String): engine.sell_unit(uid))
 	add_child(arena)
 
-	var root := VBoxContainer.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_theme_constant_override("separation", 6)
-	add_child(root)
+	# 1. PÍLULA SUPERIOR CENTRAL COMPACTA (Volta • HP • Sequência • ▶ LARGADA)
+	var top_bar_wrap := HBoxContainer.new()
+	top_bar_wrap.anchor_left = 0.0
+	top_bar_wrap.anchor_right = 1.0
+	top_bar_wrap.anchor_top = 0.0
+	top_bar_wrap.offset_top = 10.0
+	top_bar_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(top_bar_wrap)
 
-	# 1. BARRA SUPERIOR DE TELEMETRIA (46px)
-	var top_panel := PanelContainer.new()
-	top_panel.custom_minimum_size = Vector2(0, 40)
-	top_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	top_panel.add_theme_stylebox_override("panel", _glass(20))
-	root.add_child(top_panel)
+	var top_pill := PanelContainer.new()
+	top_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var top_style := _make_glass_style(0.84, Color("#f59e0b", 0.36), 20)
+	top_style.content_margin_left = 16
+	top_style.content_margin_right = 12
+	top_style.content_margin_top = 5
+	top_style.content_margin_bottom = 5
+	top_pill.add_theme_stylebox_override("panel", top_style)
+	top_bar_wrap.add_child(top_pill)
 
 	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 14)
-	top_panel.add_child(top_row)
+	top_row.add_theme_constant_override("separation", 12)
+	top_pill.add_child(top_row)
 
 	lbl_round = Label.new()
 	lbl_round.add_theme_font_size_override("font_size", 13)
 	lbl_round.add_theme_color_override("font_color", Color("#f8fafc"))
 	top_row.add_child(lbl_round)
 
-	# Feed de status integrado na barra superior (zero sobreposição na pista!)
-	lbl_status = Label.new()
-	lbl_status.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl_status.add_theme_font_size_override("font_size", 14)
-	lbl_status.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	lbl_status.add_theme_constant_override("outline_size", 6)
-	root.add_child(lbl_status)
+	var sep1 := VSeparator.new()
+	top_row.add_child(sep1)
 
-	# HP do Piloto
 	var hp_wrap := HBoxContainer.new()
 	hp_wrap.add_theme_constant_override("separation", 6)
 	top_row.add_child(hp_wrap)
@@ -219,161 +248,219 @@ func _build_ui() -> void:
 	hp_wrap.add_child(lbl_hp)
 
 	bar_hp = ProgressBar.new()
-	bar_hp.custom_minimum_size = Vector2(88, 12)
+	bar_hp.custom_minimum_size = Vector2(92, 11)
 	bar_hp.show_percentage = false
 	bar_hp.max_value = 100
 	bar_hp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_style_bar(bar_hp, Color("#22c55e"))
 	hp_wrap.add_child(bar_hp)
 
-	# Ouro
-	lbl_gold = Label.new()
-	lbl_gold.add_theme_font_size_override("font_size", 14)
-	lbl_gold.add_theme_color_override("font_color", Color("#facc15"))
-	top_row.add_child(lbl_gold)
+	var sep2 := VSeparator.new()
+	top_row.add_child(sep2)
 
-	# Botão LARGADA / Velocidade
+	lbl_streak = Label.new()
+	lbl_streak.add_theme_font_size_override("font_size", 12)
+	lbl_streak.add_theme_color_override("font_color", Color("#94a3b8"))
+	top_row.add_child(lbl_streak)
+
 	btn_combat = Button.new()
 	btn_combat.text = "▶ LARGADA"
-	btn_combat.custom_minimum_size = Vector2(124, 30)
-	_style_button(btn_combat, Color("#ea580c"), Color("#fb923c"), Color("#0b0f17"))
+	btn_combat.custom_minimum_size = Vector2(118, 28)
+	_style_button(btn_combat, Color("#ea580c"), Color("#fb923c"), Color("#0b0f17"), 14)
 	btn_combat.pressed.connect(func(): engine.start_combat())
 	top_row.add_child(btn_combat)
 
 	btn_speed = Button.new()
 	btn_speed.text = "⚡ 1x"
-	btn_speed.custom_minimum_size = Vector2(74, 30)
+	btn_speed.custom_minimum_size = Vector2(74, 28)
 	btn_speed.visible = false
-	_style_button(btn_speed, Color("#0e7490"), Color("#38bdf8"), Color.WHITE)
+	_style_button(btn_speed, Color("#0e7490"), Color("#38bdf8"), Color.WHITE, 14)
 	btn_speed.pressed.connect(func(): engine.toggle_combat_speed())
 	top_row.add_child(btn_speed)
+
+	# 1B. BOTÕES DISCRETOS NO CANTO SUPERIOR DIREITO (🔊 Som e ↻ Reiniciar)
+	var util_row := HBoxContainer.new()
+	util_row.anchor_left = 1.0
+	util_row.anchor_right = 1.0
+	util_row.anchor_top = 0.0
+	util_row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	util_row.offset_right = -12.0
+	util_row.offset_top = 10.0
+	util_row.add_theme_constant_override("separation", 6)
+	util_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(util_row)
 
 	btn_mute = Button.new()
 	btn_mute.text = "🔊"
 	btn_mute.tooltip_text = "Alternar Som"
-	btn_mute.custom_minimum_size = Vector2(36, 30)
-	_style_button(btn_mute, Color("#1e293b"), Color("#334155"), Color.WHITE)
+	btn_mute.custom_minimum_size = Vector2(34, 32)
+	_style_button(btn_mute, Color(0.05, 0.07, 0.10, 0.80), Color(1, 1, 1, 0.16), Color.WHITE, 10)
 	btn_mute.pressed.connect(func():
 		audio.muted = not audio.muted
 		btn_mute.text = "🔇" if audio.muted else "🔊"
 	)
-	top_row.add_child(btn_mute)
+	util_row.add_child(btn_mute)
 
 	var btn_reset := Button.new()
 	btn_reset.text = "↻"
 	btn_reset.tooltip_text = "Reiniciar corrida"
-	btn_reset.custom_minimum_size = Vector2(36, 30)
-	_style_button(btn_reset, Color("#1e293b"), Color("#334155"), Color.WHITE)
+	btn_reset.custom_minimum_size = Vector2(34, 32)
+	_style_button(btn_reset, Color(0.05, 0.07, 0.10, 0.80), Color(1, 1, 1, 0.16), Color.WHITE, 10)
 	btn_reset.pressed.connect(func():
 		endgame_overlay.visible = false
 		engine.reset()
 	)
-	top_row.add_child(btn_reset)
+	util_row.add_child(btn_reset)
 
-	# 2. ÁREA CENTRAL (3 COLUNAS LIMPAS)
-	var mid_margin := MarginContainer.new()
-	mid_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mid_margin.add_theme_constant_override("margin_left", 8)
-	mid_margin.add_theme_constant_override("margin_right", 8)
-	root.add_child(mid_margin)
+	# 1C. TOAST DISCRETO DE STATUS LOGO ABAIXO DA PÍLULA (2.5s, não bloqueia cliques)
+	var status_wrap := HBoxContainer.new()
+	status_wrap.anchor_left = 0.0
+	status_wrap.anchor_right = 1.0
+	status_wrap.anchor_top = 0.0
+	status_wrap.offset_top = 56.0
+	status_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	status_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(status_wrap)
 
-	var mid_row := HBoxContainer.new()
-	mid_row.add_theme_constant_override("separation", 8)
-	mid_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mid_margin.add_child(mid_row)
+	status_pill = PanelContainer.new()
+	status_pill.visible = false
+	status_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sp_st := _make_glass_style(0.76, Color(1, 1, 1, 0.12), 12)
+	sp_st.content_margin_left = 14
+	sp_st.content_margin_right = 14
+	sp_st.content_margin_top = 4
+	sp_st.content_margin_bottom = 4
+	status_pill.add_theme_stylebox_override("panel", sp_st)
+	status_wrap.add_child(status_pill)
 
-	# 2A. PAINEL ESQUERDO: SINERGIAS
-	var syn_panel := PanelContainer.new()
-	syn_panel.custom_minimum_size = Vector2(176, 0)
-	syn_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	syn_panel.add_theme_stylebox_override("panel", _glass())
-	mid_row.add_child(syn_panel)
+	lbl_status = Label.new()
+	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl_status.add_theme_font_size_override("font_size", 12)
+	status_pill.add_child(lbl_status)
 
-	var syn_col := VBoxContainer.new()
-	syn_col.add_theme_constant_override("separation", 6)
-	syn_panel.add_child(syn_col)
+	# 2A. SINERGIAS FLUTUANTES À ESQUERDA (pílulas compactas diretas, sem caixa gigante!)
+	var left_col := VBoxContainer.new()
+	left_col.anchor_left = 0.0
+	left_col.anchor_top = 0.0
+	left_col.offset_left = 12.0
+	left_col.offset_top = 64.0
+	left_col.custom_minimum_size = Vector2(182, 0)
+	left_col.add_theme_constant_override("separation", 6)
+	left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(left_col)
 
-	var syn_hdr := HBoxContainer.new()
-	syn_col.add_child(syn_hdr)
-
-	var syn_ttl := Label.new()
-	syn_ttl.text = "SINERGIAS"
-	syn_ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	syn_ttl.add_theme_font_size_override("font_size", 12)
-	syn_ttl.add_theme_color_override("font_color", Color("#94a3b8"))
-	syn_hdr.add_child(syn_ttl)
+	var board_pill := PanelContainer.new()
+	board_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	board_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bp_st := _make_glass_style(0.76, Color("#38bdf8", 0.35), 14)
+	bp_st.content_margin_left = 10
+	bp_st.content_margin_right = 10
+	bp_st.content_margin_top = 4
+	bp_st.content_margin_bottom = 4
+	board_pill.add_theme_stylebox_override("panel", bp_st)
+	left_col.add_child(board_pill)
 
 	lbl_board_count = Label.new()
+	lbl_board_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl_board_count.add_theme_font_size_override("font_size", 12)
 	lbl_board_count.add_theme_color_override("font_color", Color("#38bdf8"))
-	syn_hdr.add_child(lbl_board_count)
-
-	var syn_scroll := ScrollContainer.new()
-	syn_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	syn_scroll.custom_minimum_size = Vector2(0, 250)
-	syn_col.add_child(syn_scroll)
+	board_pill.add_child(lbl_board_count)
 
 	synergies_box = VBoxContainer.new()
-	synergies_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	synergies_box.add_theme_constant_override("separation", 6)
-	syn_scroll.add_child(synergies_box)
+	synergies_box.custom_minimum_size = Vector2(182, 0)
+	synergies_box.add_theme_constant_override("separation", 5)
+	synergies_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_col.add_child(synergies_box)
 
-	# 2B. CENTRO: PISTA DE CORRIDA + PIT LANE
-	var arena_frame := Control.new()
-	arena_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arena_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arena_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mid_row.add_child(arena_frame)
-
-	# 2C. PAINEL DIREITO: DETALHES DO CARRO / MEDIDOR DE DANO
+	# 2B. LADO DIREITO LIMPO (Card flutuante ao clicar num carro / Medidor de Dano no combate)
 	insp_panel = PanelContainer.new()
-	insp_panel.custom_minimum_size = Vector2(224, 0)
-	insp_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	insp_panel.anchor_left = 1.0
+	insp_panel.anchor_right = 1.0
+	insp_panel.anchor_top = 0.0
+	insp_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	insp_panel.offset_right = -12.0
+	insp_panel.offset_top = 64.0
+	insp_panel.custom_minimum_size = Vector2(236, 0)
 	insp_panel.visible = false
-	insp_panel.add_theme_stylebox_override("panel", _glass())
-	mid_row.add_child(insp_panel)
+	insp_panel.add_theme_stylebox_override("panel", _make_glass_style(0.86, Color("#38bdf8", 0.32), 12))
+	add_child(insp_panel)
 
 	var insp_col := VBoxContainer.new()
-	insp_col.add_theme_constant_override("separation", 8)
+	insp_col.add_theme_constant_override("separation", 7)
 	insp_panel.add_child(insp_col)
+
+	var insp_hdr := HBoxContainer.new()
+	insp_col.add_child(insp_hdr)
 
 	inspector_title = Label.new()
 	inspector_title.text = "TELEMETRIA"
-	inspector_title.add_theme_font_size_override("font_size", 12)
+	inspector_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspector_title.add_theme_font_size_override("font_size", 11)
 	inspector_title.add_theme_color_override("font_color", Color("#94a3b8"))
-	insp_col.add_child(inspector_title)
+	insp_hdr.add_child(inspector_title)
 
-	var insp_scroll := ScrollContainer.new()
-	insp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	insp_scroll.custom_minimum_size = Vector2(0, 300)
-	insp_col.add_child(insp_scroll)
+	btn_insp_close = Button.new()
+	btn_insp_close.text = "✕"
+	btn_insp_close.custom_minimum_size = Vector2(24, 22)
+	_style_button(btn_insp_close, Color("#1e293b", 0.8), Color("#475569"), Color("#cbd5e1"), 6)
+	btn_insp_close.pressed.connect(func():
+		engine.selected_uid = ""
+		_refresh_inspector()
+	)
+	insp_hdr.add_child(btn_insp_close)
 
 	inspector_box = VBoxContainer.new()
 	inspector_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inspector_box.add_theme_constant_override("separation", 8)
-	insp_scroll.add_child(inspector_box)
+	inspector_box.add_theme_constant_override("separation", 6)
+	insp_col.add_child(inspector_box)
 
-	# 3. RODAPÉ: LOJA TFT (136px)
+	# 3. DOCK INFERIOR UNIFICADO ESTILO TFT (~990px centralizado no rodapé)
+	var bot_wrap := HBoxContainer.new()
+	bot_wrap.anchor_left = 0.0
+	bot_wrap.anchor_right = 1.0
+	bot_wrap.anchor_top = 1.0
+	bot_wrap.anchor_bottom = 1.0
+	bot_wrap.offset_top = -150.0
+	bot_wrap.offset_bottom = -8.0
+	bot_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	bot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bot_wrap)
+
 	var shop_panel := PanelContainer.new()
-	shop_panel.custom_minimum_size = Vector2(980, 136)
+	shop_panel.custom_minimum_size = Vector2(990, 142)
 	shop_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	shop_panel.add_theme_stylebox_override("panel", _glass(14))
-	root.add_child(shop_panel)
+	var dock_st := _make_glass_style(0.88, Color("#f59e0b", 0.30), 14)
+	dock_st.content_margin_left = 12
+	dock_st.content_margin_right = 12
+	dock_st.content_margin_top = 8
+	dock_st.content_margin_bottom = 8
+	shop_panel.add_theme_stylebox_override("panel", dock_st)
+	bot_wrap.add_child(shop_panel)
 
 	var shop_row := HBoxContainer.new()
 	shop_row.add_theme_constant_override("separation", 10)
 	shop_panel.add_child(shop_row)
 
-	# Controles de Nível, XP e Reroll
+	# Esquerda integrada do Dock: Ouro + Nível/XP + Botões + Probabilidades T1-T4
 	var ctrl_col := VBoxContainer.new()
-	ctrl_col.custom_minimum_size = Vector2(220, 0)
+	ctrl_col.custom_minimum_size = Vector2(236, 0)
 	ctrl_col.add_theme_constant_override("separation", 6)
 	shop_row.add_child(ctrl_col)
 
+	var lvl_gold_row := HBoxContainer.new()
+	ctrl_col.add_child(lvl_gold_row)
+
 	lbl_level = Label.new()
-	lbl_level.add_theme_font_size_override("font_size", 13)
-	ctrl_col.add_child(lbl_level)
+	lbl_level.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_level.add_theme_font_size_override("font_size", 12)
+	lbl_level.add_theme_color_override("font_color", Color("#f8fafc"))
+	lvl_gold_row.add_child(lbl_level)
+
+	lbl_gold = Label.new()
+	lbl_gold.add_theme_font_size_override("font_size", 14)
+	lbl_gold.add_theme_color_override("font_color", Color("#facc15"))
+	lvl_gold_row.add_child(lbl_gold)
 
 	bar_xp = ProgressBar.new()
 	bar_xp.custom_minimum_size = Vector2(0, 10)
@@ -382,7 +469,7 @@ func _build_ui() -> void:
 	ctrl_col.add_child(bar_xp)
 
 	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 6)
+	btn_row.add_theme_constant_override("separation", 5)
 	ctrl_col.add_child(btn_row)
 
 	btn_xp = Button.new()
@@ -401,8 +488,9 @@ func _build_ui() -> void:
 
 	btn_lock = Button.new()
 	btn_lock.text = "🔓"
-	btn_lock.custom_minimum_size = Vector2(36, 0)
-	_style_button(btn_lock, Color("#1e293b"), Color("#334155"), Color.WHITE)
+	btn_lock.tooltip_text = "Travar Loja"
+	btn_lock.custom_minimum_size = Vector2(34, 0)
+	_style_button(btn_lock, Color("#1e293b"), Color("#475569"), Color.WHITE)
 	btn_lock.pressed.connect(func(): engine.toggle_shop_lock())
 	btn_row.add_child(btn_lock)
 
@@ -411,22 +499,25 @@ func _build_ui() -> void:
 	lbl_odds.add_theme_color_override("font_color", Color("#94a3b8"))
 	ctrl_col.add_child(lbl_odds)
 
-	# 5 Cartas da Loja
+	var dock_sep := VSeparator.new()
+	shop_row.add_child(dock_sep)
+
+	# Direita integrada do Dock: 5 Cartas da Loja
 	shop_cards_box = HBoxContainer.new()
 	shop_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shop_cards_box.add_theme_constant_override("separation", 8)
 	shop_row.add_child(shop_cards_box)
 
-	# Modal discreto de fim de jogo (só aparece em Vitória/Derrota)
+	# Modal discreto de fim de jogo (Vitória/Derrota)
 	endgame_overlay = PanelContainer.new()
 	endgame_overlay.visible = false
-	endgame_overlay.custom_minimum_size = Vector2(360, 170)
+	endgame_overlay.custom_minimum_size = Vector2(370, 178)
 	endgame_overlay.set_anchors_preset(Control.PRESET_CENTER)
-	endgame_overlay.offset_left = -180
-	endgame_overlay.offset_right = 180
-	endgame_overlay.offset_top = -85
-	endgame_overlay.offset_bottom = 85
-	endgame_overlay.add_theme_stylebox_override("panel", _make_panel_style(Color("#0f172a", 0.96), Color("#facc15"), 12))
+	endgame_overlay.offset_left = -185
+	endgame_overlay.offset_right = 185
+	endgame_overlay.offset_top = -89
+	endgame_overlay.offset_bottom = 89
+	endgame_overlay.add_theme_stylebox_override("panel", _make_panel_style(Color("#0b1220", 0.96), Color("#facc15"), 14))
 	add_child(endgame_overlay)
 
 	var eg_col := VBoxContainer.new()
@@ -448,6 +539,7 @@ func _build_ui() -> void:
 	btn_again.text = "JOGAR NOVAMENTE"
 	btn_again.custom_minimum_size = Vector2(180, 36)
 	btn_again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_style_button(btn_again, Color("#ea580c"), Color("#fb923c"), Color("#0b0f17"), 10)
 	btn_again.pressed.connect(func():
 		endgame_overlay.visible = false
 		engine.reset()
@@ -505,12 +597,26 @@ func _build_ui() -> void:
 	tt_vb.add_child(tt_ability_desc)
 
 
-# ================= ATUALIZAÇÃO DA UI =================
+# ================= ATUALIZAÇÃO DA HUD =================
 
 func _refresh_ui() -> void:
-	lbl_round.text = "Volta %d / %d" % [engine.round_num, GameData.MAX_ROUNDS]
+	lbl_round.text = "VOLTA %d/%d" % [engine.round_num, GameData.MAX_ROUNDS]
 	lbl_hp.text = "HP %d" % engine.player_hp
 	bar_hp.value = engine.player_hp
+	var hp_col := Color("#22c55e") if engine.player_hp > 50 else (Color("#f59e0b") if engine.player_hp > 25 else Color("#ef4444"))
+	lbl_hp.add_theme_color_override("font_color", hp_col)
+	_style_bar(bar_hp, hp_col)
+
+	if engine.win_streak >= 2:
+		lbl_streak.text = "🔥 %dV" % engine.win_streak
+		lbl_streak.add_theme_color_override("font_color", Color("#f59e0b"))
+	elif engine.lose_streak >= 2:
+		lbl_streak.text = "❄ %dD" % engine.lose_streak
+		lbl_streak.add_theme_color_override("font_color", Color("#38bdf8"))
+	else:
+		lbl_streak.text = "SEQ 0"
+		lbl_streak.add_theme_color_override("font_color", Color("#64748b"))
+
 	var interest: int = mini(5, int(engine.gold / 10))
 	lbl_gold.text = "● %dg (+%d)" % [engine.gold, interest]
 
@@ -518,7 +624,7 @@ func _refresh_ui() -> void:
 	btn_speed.visible = (engine.phase == "combat")
 	btn_speed.text = "⚡ %dx" % engine.combat_speed
 
-	lbl_board_count.text = "%d / %d" % [engine.player_board.size(), engine.level]
+	lbl_board_count.text = "GRID %d / %d" % [engine.player_board.size(), engine.level]
 
 	_refresh_synergies()
 	_refresh_inspector()
@@ -540,59 +646,73 @@ func _refresh_synergies() -> void:
 
 	var syns: Array = engine.compute_synergies(engine.player_board)
 	if syns.is_empty():
-		var empty := Label.new()
-		empty.text = "Arraste carros do Box para o grid de largada azul."
-		empty.autowrap_mode = TextServer.AUTOWRAP_WORD
-		empty.add_theme_font_size_override("font_size", 11)
-		empty.add_theme_color_override("font_color", Color("#64748b"))
-		synergies_box.add_child(empty)
 		return
+
+	# Ordena por nível ativo (mais alto primeiro) e depois contagem
+	syns.sort_custom(func(a, b):
+		if a["active_tier"] != b["active_tier"]:
+			return a["active_tier"] > b["active_tier"]
+		return a["count"] > b["count"]
+	)
 
 	for s in syns:
 		var t: Dictionary = s["trait"]
 		var tier_idx: int = s["active_tier"]
-		var card := PanelContainer.new()
-		var border: Color = t["color"] if tier_idx >= 0 else Color("#1e293b")
-		card.add_theme_stylebox_override("panel", _make_panel_style(Color("#162032"), border, 6))
-		synergies_box.add_child(card)
+		var is_active: bool = tier_idx >= 0
+		var pill := PanelContainer.new()
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bg_col: Color = Color(0.06, 0.08, 0.12, 0.84) if is_active else Color(0.05, 0.06, 0.09, 0.62)
+		var border_col: Color = t["color"] if is_active else Color(1, 1, 1, 0.12)
+		var p_st := _make_panel_style(bg_col, border_col, 10)
+		p_st.content_margin_left = 9
+		p_st.content_margin_right = 9
+		p_st.content_margin_top = 5
+		p_st.content_margin_bottom = 5
+		pill.add_theme_stylebox_override("panel", p_st)
+		synergies_box.add_child(pill)
 
 		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 2)
-		card.add_child(vb)
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_theme_constant_override("separation", 1)
+		pill.add_child(vb)
 
 		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(row)
 
 		var nm := Label.new()
 		nm.text = "%s %s" % [t["icon"], t["name"]]
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nm.add_theme_font_size_override("font_size", 12)
-		nm.add_theme_color_override("font_color", t["color"] if tier_idx >= 0 else Color("#94a3b8"))
+		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		nm.add_theme_font_size_override("font_size", 11)
+		nm.add_theme_color_override("font_color", t["color"] if is_active else Color("#94a3b8"))
 		row.add_child(nm)
 
 		var cnt := Label.new()
 		cnt.text = "%d/3" % s["count"]
-		cnt.add_theme_font_size_override("font_size", 12)
-		cnt.add_theme_color_override("font_color", Color("#facc15") if tier_idx == 1 else Color("#e2e8f0"))
+		cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cnt.add_theme_font_size_override("font_size", 11)
+		cnt.add_theme_color_override("font_color", Color("#facc15") if tier_idx == 1 else (Color("#f8fafc") if is_active else Color("#64748b")))
 		row.add_child(cnt)
 
-		var desc := Label.new()
-		var summary: String = t["tiers"][tier_idx]["summary"] if tier_idx >= 0 else t["tiers"][0]["summary"]
-		desc.text = summary
-		desc.autowrap_mode = TextServer.AUTOWRAP_WORD
-		desc.add_theme_font_size_override("font_size", 10)
-		desc.add_theme_color_override("font_color", Color("#cbd5e1") if tier_idx >= 0 else Color("#64748b"))
-		vb.add_child(desc)
+		if is_active:
+			var desc := Label.new()
+			desc.text = t["tiers"][tier_idx]["summary"]
+			desc.autowrap_mode = TextServer.AUTOWRAP_WORD
+			desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			desc.add_theme_font_size_override("font_size", 10)
+			desc.add_theme_color_override("font_color", Color("#cbd5e1"))
+			vb.add_child(desc)
 
 
 func _refresh_inspector() -> void:
 	for child in inspector_box.get_children():
 		child.queue_free()
-	var _in_combat: bool = engine.phase == "combat" or engine.phase == "round_end"
-	var _has_sel: bool = engine.selected_uid != "" and engine.find_visible_unit(engine.selected_uid) != null
-	insp_panel.visible = _in_combat or _has_sel
 
-	if engine.phase == "combat" or engine.phase == "round_end":
+	var in_combat: bool = (engine.phase == "combat" or engine.phase == "round_end")
+	if in_combat:
+		insp_panel.visible = true
+		btn_insp_close.visible = false
 		inspector_title.text = "MEDIDOR DE DANO"
 		var p_units: Array = []
 		for u in engine.combat_units:
@@ -606,7 +726,7 @@ func _refresh_inspector() -> void:
 		for u in p_units:
 			var bp: Dictionary = engine.blueprints[u["blueprint_id"]]
 			var row := VBoxContainer.new()
-			row.add_theme_constant_override("separation", 3)
+			row.add_theme_constant_override("separation", 2)
 			inspector_box.add_child(row)
 
 			var top := HBoxContainer.new()
@@ -625,30 +745,31 @@ func _refresh_inspector() -> void:
 			top.add_child(v)
 
 			var bar := ProgressBar.new()
-			bar.custom_minimum_size = Vector2(0, 7)
+			bar.custom_minimum_size = Vector2(0, 6)
 			bar.show_percentage = false
 			bar.max_value = max_d
 			bar.value = u["damage_dealt"]
+			_style_bar(bar, bp["primary"])
 			row.add_child(bar)
+		insp_panel.reset_size()
 		return
 
-	inspector_title.text = "TELEMETRIA DO CARRO"
+	# Preparação: lado direito totalmente livre se nenhum carro estiver selecionado!
 	var u = engine.find_visible_unit(engine.selected_uid) if engine.selected_uid != "" else null
 	if u == null:
-		var hint := Label.new()
-		hint.text = "Clique em qualquer carro da pista ou do Box para ver atributos e habilidade.\n\nAtalhos:\n• D: Atualizar loja\n• F: Comprar XP\n• Espaço: Largada\n• E: Vender carro\n• Duplo-clique: Mover rápido"
-		hint.autowrap_mode = TextServer.AUTOWRAP_WORD
-		hint.add_theme_font_size_override("font_size", 11)
-		hint.add_theme_color_override("font_color", Color("#94a3b8"))
-		inspector_box.add_child(hint)
+		insp_panel.visible = false
 		return
+
+	insp_panel.visible = true
+	btn_insp_close.visible = true
+	inspector_title.text = "TELEMETRIA DO CARRO"
 
 	var bp: Dictionary = engine.blueprints[u["blueprint_id"]]
 	var origin: Dictionary = engine.traits[bp["origin"]]
 	var role: Dictionary = engine.traits[bp["role"]]
 
 	var prev := CarPreview.new()
-	prev.custom_minimum_size = Vector2(0, 54)
+	prev.custom_minimum_size = Vector2(0, 56)
 	prev.set_car(bp, u["star"], 1.18)
 	inspector_box.add_child(prev)
 
@@ -675,11 +796,11 @@ func _refresh_inspector() -> void:
 	inspector_box.add_child(stats)
 
 	var ab_panel := PanelContainer.new()
-	ab_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#162032"), Color("#334155"), 6))
+	ab_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#111927"), Color("#334155"), 8))
 	inspector_box.add_child(ab_panel)
 
 	var ab_vb := VBoxContainer.new()
-	ab_vb.add_theme_constant_override("separation", 4)
+	ab_vb.add_theme_constant_override("separation", 3)
 	ab_panel.add_child(ab_vb)
 
 	var ab_t := Label.new()
@@ -699,13 +820,16 @@ func _refresh_inspector() -> void:
 		var sell_val: int = GameData.get_sell_value(bp["cost"], u["star"])
 		var btn_s := Button.new()
 		btn_s.text = "VENDER (+%dg) [E]" % sell_val
+		_style_button(btn_s, Color("#991b1b"), Color("#ef4444"), Color.WHITE)
 		btn_s.pressed.connect(func(): engine.sell_unit(u["uid"]))
 		inspector_box.add_child(btn_s)
+
+	insp_panel.reset_size()
 
 
 func _refresh_shop() -> void:
 	var need: int = GameData.LEVEL_XP_TABLE.get(engine.level, 999)
-	lbl_level.text = "Nível %d   •   %s" % [engine.level, "MAX" if engine.level >= 8 else "%d/%d XP" % [engine.xp, need]]
+	lbl_level.text = "Nv.%d • %s" % [engine.level, "MAX" if engine.level >= 8 else "%d/%d XP" % [engine.xp, need]]
 	bar_xp.max_value = need
 	bar_xp.value = need if engine.level >= 8 else engine.xp
 
@@ -727,7 +851,7 @@ func _refresh_shop() -> void:
 		shop_cards_box.add_child(card)
 
 		if bp_id == null:
-			card.add_theme_stylebox_override("panel", _make_panel_style(Color("#0b1220"), Color("#1e293b"), 8))
+			card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.06, 0.09, 0.55), Color("#1e293b"), 9))
 			var sold := Label.new()
 			sold.text = "VENDIDO"
 			sold.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -742,13 +866,19 @@ func _refresh_shop() -> void:
 		var owned: int = engine.count_owned_copies(bp_id)
 		var border_col: Color = GameData.COST_COLORS[cost]
 		var can_buy: bool = engine.gold >= cost
-		card.add_theme_stylebox_override("panel", _make_panel_style(Color("#162032"), border_col, 8))
-		card.modulate = Color.WHITE if can_buy else Color(1, 1, 1, 0.55)
+		var card_st := _make_panel_style(Color(0.08, 0.11, 0.17, 0.92), border_col, 9)
+		card_st.border_width_top = 2
+		card_st.content_margin_left = 8
+		card_st.content_margin_right = 8
+		card_st.content_margin_top = 5
+		card_st.content_margin_bottom = 5
+		card.add_theme_stylebox_override("panel", card_st)
+		card.modulate = Color.WHITE if can_buy else Color(1, 1, 1, 0.52)
 
 		var prev := CarPreview.new()
 		prev.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		prev.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		prev.custom_minimum_size = Vector2(0, 52)
+		prev.custom_minimum_size = Vector2(0, 56)
 		prev.set_car(bp, 1, 1.0)
 
 		var btn := Button.new()
@@ -764,7 +894,7 @@ func _refresh_shop() -> void:
 		var prev_ref: CarPreview = prev
 		btn.mouse_entered.connect(func():
 			prev_ref.set_spinning(true)
-			var anchor_pos: Vector2 = card_ref.global_position + Vector2(card_ref.size.x * 0.5 - 130.0, -160.0)
+			var anchor_pos: Vector2 = card_ref.global_position + Vector2(card_ref.size.x * 0.5 - 130.0, -165.0)
 			_show_tooltip(bp_copy, 1, bp_copy["hp"], bp_copy["atk"], bp_copy["atk_speed"], bp_copy["range"], bp_copy["max_mana"], anchor_pos)
 		)
 		btn.mouse_exited.connect(func():
@@ -775,7 +905,7 @@ func _refresh_shop() -> void:
 
 		var vb := VBoxContainer.new()
 		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vb.add_theme_constant_override("separation", 3)
+		vb.add_theme_constant_override("separation", 2)
 		card.add_child(vb)
 
 		var top := HBoxContainer.new()
@@ -786,12 +916,12 @@ func _refresh_shop() -> void:
 		nm.text = bp["name"]
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nm.clip_text = true
-		nm.add_theme_font_size_override("font_size", 12)
+		nm.add_theme_font_size_override("font_size", 11)
 		top.add_child(nm)
 
 		var c_lbl := Label.new()
 		c_lbl.text = "%dg" % cost
-		c_lbl.add_theme_font_size_override("font_size", 12)
+		c_lbl.add_theme_font_size_override("font_size", 11)
 		c_lbl.add_theme_color_override("font_color", Color("#facc15"))
 		top.add_child(c_lbl)
 

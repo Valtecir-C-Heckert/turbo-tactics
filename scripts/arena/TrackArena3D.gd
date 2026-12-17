@@ -48,14 +48,10 @@ var last_click_uid: String = ""
 var last_click_time: int = 0
 var _vfx_clock: float = 0.0
 var _shake_trauma: float = 0.0
-var _cam_base_pos: Vector3 = Vector3(0.0, 21.0, 14.8)
+var _cam_base_pos: Vector3 = Vector3(0.0, 23.6, 17.6)
 var _cam_target: Vector3 = Vector3(0.0, 0.0, 2.0)
 var _zoom: float = 1.0
 var _target_zoom: float = 1.0
-
-var gantry_lights: Array[MeshInstance3D] = []
-var mat_light_red: StandardMaterial3D
-var mat_light_green: StandardMaterial3D
 
 const BENCH_Z: float = 5.85
 var bench_centers_3d: Array[Vector3] = []
@@ -75,6 +71,10 @@ func _ready() -> void:
 	_build_viewport_and_scene()
 	_build_hex_racetrack_3d()
 	_build_overlay()
+
+
+func reset_zoom() -> void:
+	_target_zoom = 1.0
 
 
 func _make_mat(col: Color, metallic: float = 0.1, roughness: float = 0.6, emission: float = 0.0, alpha: bool = false) -> StandardMaterial3D:
@@ -107,44 +107,58 @@ func _build_viewport_and_scene() -> void:
 	world_root = Node3D.new()
 	sub_viewport.add_child(world_root)
 
-	# Câmera 2.5D isométrica TFT firme e estável
+	# Câmera 2.5D isométrica TFT (FOV 29°, inclinação ~56.5°, zoom suave no scroll)
 	camera = Camera3D.new()
 	camera.fov = 29.0
 	camera.near = 0.5
-	camera.far = 120.0
+	camera.far = 140.0
 	camera.position = _cam_base_pos
 	world_root.add_child(camera)
 	camera.look_at(_cam_target, Vector3.UP)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_energy = 0.92
+	sun.light_energy = 0.90
 	sun.light_color = Color("#e8b88a")
 	sun.shadow_enabled = true
 	sun.rotation_degrees = Vector3(-48.0, -28.0, 0.0)
 	world_root.add_child(sun)
 
 	var fill := DirectionalLight3D.new()
-	fill.light_energy = 0.22
+	fill.light_energy = 0.20
 	fill.light_color = Color("#c28e64")
 	fill.rotation_degrees = Vector3(-35.0, 150.0, 0.0)
 	world_root.add_child(fill)
 
+	# Céu Procedural Mad Max (reflexos metálicos reais) + Neblina de Deserto equilibrada
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#2a170f")
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color("#2c1812")
+	sky_mat.sky_horizon_color = Color("#8c4d2e")
+	sky_mat.sky_curve = 0.22
+	sky_mat.ground_bottom_color = Color("#1e120d")
+	sky_mat.ground_horizon_color = Color("#6b3c25")
+	sky_mat.sun_angle_max = 18.0
+	sky_mat.sun_curve = 0.15
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.65
+	env.ambient_light_color = Color("#8f6246")
+	env.ambient_light_energy = 0.36
 	env.fog_enabled = true
-	env.fog_light_color = Color("#5a3622")
-	env.fog_density = 0.012
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#9c7052")
-	env.ambient_light_energy = 0.34
+	env.fog_light_color = Color("#734229")
+	env.fog_light_energy = 0.75
+	env.fog_density = 0.0085
+	env.fog_sky_affect = 0.35
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.86
+	env.tonemap_exposure = 0.85
 	env.glow_enabled = true
-	env.glow_intensity = 0.40
-	env.glow_bloom = 0.12
-	env.glow_hdr_threshold = 1.35
+	env.glow_intensity = 0.38
+	env.glow_bloom = 0.10
+	env.glow_hdr_threshold = 1.38
 	env_node.environment = env
 	world_root.add_child(env_node)
 
@@ -231,19 +245,23 @@ func _build_hex_racetrack_3d() -> void:
 		track_root.add_child(tm)
 	_add_3d_box(track_root, Vector3(16.6, 0.28, 0.16), Vector3(0.0, 0.34, -5.92), mat_rust, true)
 
-	# Barris de óleo em chamas nos 4 cantos da arena!
+	# Barris de óleo em chamas nos 4 cantos da arena com shader GLSL + OmniLight3D!
 	var barrel_mesh := CylinderMesh.new()
 	barrel_mesh.top_radius = 0.28
 	barrel_mesh.bottom_radius = 0.28
 	barrel_mesh.height = 0.72
 	barrel_mesh.radial_segments = 10
-	var fire_cone := CylinderMesh.new()
-	fire_cone.top_radius = 0.02
-	fire_cone.bottom_radius = 0.24
-	fire_cone.height = 0.68
-	fire_cone.radial_segments = 8
-	var mat_b_fire := _make_mat(Color("#f97316"), 0.0, 0.2, 3.2, true)
-	mat_b_fire.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+
+	var mat_b_fire := ShaderMaterial.new()
+	mat_b_fire.shader = load("res://assets/shaders/fire_dissolve.gdshader")
+	var flame_tex = load("res://assets/textures/vfx_flame_jet.png")
+	if flame_tex is Texture2D:
+		mat_b_fire.set_shader_parameter("tex", flame_tex)
+	mat_b_fire.set_shader_parameter("tint", Color(1.15, 0.9, 0.7, 0.95))
+	mat_b_fire.set_shader_parameter("scroll_speed", 2.0)
+
+	var flame_q := QuadMesh.new()
+	flame_q.size = Vector2(0.82, 0.95)
 	for bp in [Vector3(-8.6, 0.36, -5.1), Vector3(8.6, 0.36, -5.1), Vector3(-8.6, 0.36, 4.4), Vector3(8.6, 0.36, 4.4)]:
 		var bm := MeshInstance3D.new()
 		bm.mesh = barrel_mesh
@@ -251,21 +269,51 @@ func _build_hex_racetrack_3d() -> void:
 		bm.material_override = mat_rust
 		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		track_root.add_child(bm)
-		var fm := MeshInstance3D.new()
-		fm.mesh = fire_cone
-		fm.position = bp + Vector3(0, 0.65, 0)
-		fm.material_override = mat_b_fire
-		track_root.add_child(fm)
-
-	# 4B. (pórtico removido: não atrapalha mais a visão)
-	# Luz quente nos barris em chamas
-	for bp2 in [Vector3(-8.6, 1.0, -5.1), Vector3(8.6, 1.0, -5.1), Vector3(-8.6, 1.0, 4.4), Vector3(8.6, 1.0, 4.4)]:
+		# Dois planos cruzados verticais com shader de fogo fluido
+		for ang_deg in [0.0, 90.0]:
+			var fm := MeshInstance3D.new()
+			fm.mesh = flame_q
+			fm.position = bp + Vector3(0.0, 0.72, 0.0)
+			fm.rotation_degrees = Vector3(0.0, ang_deg, 90.0)
+			fm.material_override = mat_b_fire
+			fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			track_root.add_child(fm)
 		var ol := OmniLight3D.new()
-		ol.position = bp2
+		ol.position = bp + Vector3(0.0, 0.85, 0.0)
 		ol.light_color = Color("#ff8a3c")
-		ol.light_energy = 0.9
-		ol.omni_range = 5.0
+		ol.light_energy = 1.15
+		ol.omni_range = 6.2
 		track_root.add_child(ol)
+
+	# 4B. Formações rochosas de cânion nas bordas do deserto + pilhas de pneus
+	var mat_rock_a := _make_mat(Color("#6b3b24"), 0.02, 0.96)
+	var mat_rock_b := _make_mat(Color("#4f2a1a"), 0.02, 0.98)
+	var canyon_specs: Array = [
+		[Vector3(-12.6, 0.95, -6.4), Vector3(3.4, 2.2, 2.8), Vector3(4, 18, -6), true],
+		[Vector3(-11.2, 0.55, -4.4), Vector3(2.2, 1.3, 2.0), Vector3(-5, -14, 3), false],
+		[Vector3(-12.4, 0.75, 1.8), Vector3(2.8, 1.7, 3.6), Vector3(2, 11, 5), true],
+		[Vector3(-11.6, 0.50, 5.2), Vector3(2.0, 1.1, 2.2), Vector3(-3, 25, -4), false],
+		[Vector3(12.6, 1.05, -6.0), Vector3(3.6, 2.4, 3.0), Vector3(-4, -22, 6), true],
+		[Vector3(11.3, 0.52, -3.6), Vector3(2.1, 1.2, 1.9), Vector3(3, 16, -2), false],
+		[Vector3(12.5, 0.80, 1.5), Vector3(3.0, 1.8, 3.4), Vector3(-2, -12, -5), true],
+		[Vector3(11.8, 0.48, 5.4), Vector3(2.1, 1.1, 2.0), Vector3(4, -28, 3), false],
+		[Vector3(-6.2, 0.90, -10.8), Vector3(4.6, 2.1, 2.6), Vector3(3, 8, -3), true],
+		[Vector3(0.4, 1.15, -11.4), Vector3(5.4, 2.6, 2.8), Vector3(-2, -6, 2), false],
+		[Vector3(6.8, 0.95, -10.6), Vector3(4.4, 2.2, 2.5), Vector3(4, -14, 4), true],
+	]
+	for spec in canyon_specs:
+		var rock := _add_3d_box(track_root, spec[1], spec[0], mat_rock_a if spec[3] else mat_rock_b, true)
+		rock.rotation_degrees = spec[2]
+
+	# Pilhas extras de pneus nas laterais da arena
+	for stack_pos in [Vector3(-9.2, 0.19, -1.6), Vector3(-9.5, 0.19, 1.2), Vector3(9.2, 0.19, -1.6), Vector3(9.5, 0.19, 1.2)]:
+		for h_i in range(2):
+			var tm_s := MeshInstance3D.new()
+			tm_s.mesh = tire_mesh
+			tm_s.position = stack_pos + Vector3(0.0, h_i * 0.37, 0.0)
+			tm_s.material_override = mat_black if h_i == 0 else mat_red
+			tm_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			track_root.add_child(tm_s)
 
 	# 4C. Arquibancada de sucata/aço ao fundo
 	for tier in range(3):
@@ -325,9 +373,16 @@ func _build_hex_racetrack_3d() -> void:
 			inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			track_root.add_child(inner)
 
-	# 7. Muro do Box + Pit Lane 3D (8 Boxes + Área de Venda) logo abaixo do grid
+	# 7. Muro do Box + Pit Lane 3D (8 Boxes + Área de Venda) + detalhes metálicos laterais
 	_add_3d_box(track_root, Vector3(16.0, 0.34, 0.22), Vector3(0.0, 0.17, 5.02), mat_wall, true)
-	_add_3d_box(track_root, Vector3(16.0, 0.14, 1.85), Vector3(0.0, -0.07, BENCH_Z), _make_mat(Color("#161b22"), 0.06, 0.85), false)
+	_add_3d_box(track_root, Vector3(16.2, 0.05, 0.26), Vector3(0.0, 0.36, 5.02), mat_rail, false)
+	_add_3d_box(track_root, Vector3(16.2, 0.14, 1.92), Vector3(0.0, -0.07, BENCH_Z), _make_mat(Color("#161b22"), 0.06, 0.85), false)
+	# Pilares metálicos e toldos curtos de sucata nas pontas da Pit Lane (sem tampar os carros)
+	for side_x in [-8.25, 8.25]:
+		_add_3d_box(track_root, Vector3(0.22, 1.35, 0.22), Vector3(side_x, 0.68, BENCH_Z - 0.72), mat_rust, true)
+		_add_3d_box(track_root, Vector3(0.22, 1.25, 0.22), Vector3(side_x, 0.62, BENCH_Z + 0.72), mat_rust, true)
+		var canopy := _add_3d_box(track_root, Vector3(0.95, 0.08, 1.85), Vector3(side_x, 1.34, BENCH_Z), mat_rust, true)
+		canopy.rotation_degrees = Vector3(4.0, 0.0, -8.0 if side_x < 0.0 else 8.0)
 
 	bench_centers_3d.clear()
 	bench_highlights.clear()
@@ -338,9 +393,13 @@ func _build_hex_racetrack_3d() -> void:
 		bench_centers_3d.append(Vector3(bx, 0.0, BENCH_Z))
 		var bhl := _add_3d_box(track_root, Vector3(bay_w, 0.025, 1.32), Vector3(bx, 0.015, BENCH_Z), mat_hex_player, false)
 		bench_highlights.append(bhl)
+		if i < GameData.BENCH_SIZE - 1:
+			_add_3d_box(track_root, Vector3(0.06, 0.06, 1.34), Vector3(bx + (bay_w + 0.12) * 0.5, 0.03, BENCH_Z), mat_rail, false)
 
 	sell_center_3d = Vector3(6.95, 0.0, BENCH_Z)
 	sell_highlight = _add_3d_box(track_root, Vector3(1.75, 0.025, 1.32), Vector3(sell_center_3d.x, 0.016, BENCH_Z), mat_hl_sell_idle, false)
+	# Balizador de alerta separando os Boxes da Área de Venda
+	_add_3d_box(track_root, Vector3(0.14, 0.22, 1.42), Vector3(5.98, 0.11, BENCH_Z), mat_hazard, true)
 
 
 func _build_overlay() -> void:
@@ -508,7 +567,7 @@ func _handle_pointer_down(p3: Vector3) -> void:
 			last_click_uid = u["uid"]
 			last_click_time = now
 			_start_drag(u, p3, now)
-		return
+			return
 
 	if engine_ref.phase == "prep":
 		var cell: Vector2i = _world3d_to_hex(p3)
@@ -538,6 +597,10 @@ func _handle_pointer_down(p3: Vector3) -> void:
 				best = u
 		if best != null:
 			unit_selected.emit(best["uid"])
+			return
+
+	# Clique em área vazia fecha o card flutuante de telemetria
+	unit_selected.emit("")
 
 
 func _start_drag(u: Dictionary, p3: Vector3, now: int) -> void:
@@ -762,31 +825,51 @@ func _draw_overlay() -> void:
 			continue
 		var p3: Vector3 = logical_to_3d(u["pos"]) + Vector3(0, 0.95 + u["jump_height"] * 2.2, 0)
 		var scr: Vector2 = _project_3d_to_screen(p3)
-		var bar_w: float = 48.0
-		var bar_h: float = 5.5
+		var bar_w: float = 52.0
+		var bar_h: float = 6.5
 		var bx: float = scr.x - bar_w * 0.5
-		var by: float = scr.y - 10.0
+		var by: float = scr.y - 11.0
 
 		if engine_ref.selected_uid == u["uid"]:
-			overlay.draw_rect(Rect2(bx - 3, by - 3, bar_w + 6, bar_h + 10), Color("#facc15"), false, 1.5)
+			overlay.draw_rect(Rect2(bx - 3, by - 3, bar_w + 6, bar_h + 11), Color("#facc15"), false, 1.8)
 
-		overlay.draw_rect(Rect2(bx - 1, by - 1, bar_w + 2, bar_h + 5), Color(0.04, 0.06, 0.1, 0.88), true)
-		var hp_r: float = clampf(u["hp"] / maxf(1.0, u["max_hp"]), 0.0, 1.0)
-		overlay.draw_rect(Rect2(bx, by, bar_w * hp_r, bar_h), Color("#22c55e") if u["owner"] == "player" else Color("#ef4444"), true)
+		# Moldura escura da barra
+		overlay.draw_rect(Rect2(bx - 1.5, by - 1.5, bar_w + 3.0, bar_h + 6.0), Color(0.03, 0.04, 0.07, 0.92), true)
+		var max_hp: float = maxf(1.0, u["max_hp"])
+		var hp_r: float = clampf(u["hp"] / max_hp, 0.0, 1.0)
+		var hp_col := Color("#22c55e") if u["owner"] == "player" else Color("#ef4444")
+		overlay.draw_rect(Rect2(bx, by, bar_w * hp_r, bar_h), hp_col, true)
 
 		if u["shield"] > 0.0:
-			var sh_r: float = clampf(u["shield"] / maxf(1.0, u["max_hp"]), 0.0, 1.0)
-			overlay.draw_rect(Rect2(bx, by, bar_w * sh_r, 2.5), Color("#e0f2fe"), true)
+			var sh_r: float = clampf(u["shield"] / max_hp, 0.0, 1.0)
+			overlay.draw_rect(Rect2(bx, by, bar_w * sh_r, 3.0), Color("#e0f2fe"), true)
 
+		# Divisões segmentadas estilo TFT (traço fino a cada 250 HP, grosso a cada 1000 HP)
+		var seg_hp: float = 250.0
+		var tick_hp: float = seg_hp
+		while tick_hp < max_hp:
+			var tx: float = bx + (tick_hp / max_hp) * bar_w
+			var is_major: bool = (int(roundf(tick_hp)) % 1000 == 0)
+			var lw: float = 1.8 if is_major else 1.0
+			var lh: float = bar_h if is_major else (bar_h * 0.72)
+			overlay.draw_line(Vector2(tx, by), Vector2(tx, by + lh), Color(0.02, 0.03, 0.05, 0.85), lw)
+			tick_hp += seg_hp
+
+		# Barra de Nitro/Mana logo abaixo
 		var m_r: float = clampf(u["mana"] / maxf(1.0, u["max_mana"]), 0.0, 1.0)
-		overlay.draw_rect(Rect2(bx, by + bar_h + 1, bar_w * m_r, 2.5), Color("#38bdf8"), true)
+		overlay.draw_rect(Rect2(bx, by + bar_h + 1.0, bar_w * m_r, 2.8), Color("#38bdf8"), true)
 
 		var st_txt: String = "★".repeat(u["star"])
 		var st_col := Color("#facc15") if u["star"] == 3 else (Color("#38bdf8") if u["star"] == 2 else Color("#e2e8f0"))
-		overlay.draw_string(ThemeDB.fallback_font, Vector2(bx, by - 3), st_txt, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 10, st_col)
+		overlay.draw_string(ThemeDB.fallback_font, Vector2(bx + 1.0, by - 2.0), st_txt, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 10, Color(0, 0, 0, 0.85))
+		overlay.draw_string(ThemeDB.fallback_font, Vector2(bx, by - 3.0), st_txt, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 10, st_col)
 
 	for ft in engine_ref.floating_texts:
 		var p3: Vector3 = logical_to_3d(ft["pos"]) + Vector3(0, 1.25, 0)
 		var scr: Vector2 = _project_3d_to_screen(p3)
 		var a: float = clampf((ft["life"] / ft["max_life"]) * 1.6, 0.0, 1.0)
-		overlay.draw_string(ThemeDB.fallback_font, scr + Vector2(-42, 0), ft["text"], HORIZONTAL_ALIGNMENT_CENTER, 84, ft["size"], Color(ft["color"], a))
+		var pos_txt: Vector2 = scr + Vector2(-46, 0)
+		# Sombra escura nítida atrás dos números flutuantes de dano
+		overlay.draw_string(ThemeDB.fallback_font, pos_txt + Vector2(1.5, 1.5), ft["text"], HORIZONTAL_ALIGNMENT_CENTER, 92, ft["size"], Color(0.02, 0.02, 0.04, a * 0.92))
+		overlay.draw_string(ThemeDB.fallback_font, pos_txt + Vector2(-1.0, -1.0), ft["text"], HORIZONTAL_ALIGNMENT_CENTER, 92, ft["size"], Color(0.02, 0.02, 0.04, a * 0.65))
+		overlay.draw_string(ThemeDB.fallback_font, pos_txt, ft["text"], HORIZONTAL_ALIGNMENT_CENTER, 92, ft["size"], Color(ft["color"], a))
