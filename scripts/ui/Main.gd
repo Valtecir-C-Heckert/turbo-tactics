@@ -48,10 +48,12 @@ var endgame_desc: Label
 
 var hover_tooltip: PanelContainer
 var tt_name: Label
-var tt_traits: Label
+var tt_origin_lbl: Label
+var tt_role_lbl: Label
 var tt_stats: Label
 var tt_ability_name: Label
 var tt_ability_desc: Label
+var tt_star_bonus: Label
 
 var _damage_refresh_acc: float = 0.0
 
@@ -566,11 +568,20 @@ func _build_ui() -> void:
 	tt_name.add_theme_color_override("font_color", Color("#f8fafc"))
 	tt_vb.add_child(tt_name)
 
-	tt_traits = Label.new()
-	tt_traits.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tt_traits.add_theme_font_size_override("font_size", 11)
-	tt_traits.add_theme_color_override("font_color", Color("#94a3b8"))
-	tt_vb.add_child(tt_traits)
+	var tt_tr_row := HBoxContainer.new()
+	tt_tr_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_tr_row.add_theme_constant_override("separation", 10)
+	tt_vb.add_child(tt_tr_row)
+
+	tt_origin_lbl = Label.new()
+	tt_origin_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_origin_lbl.add_theme_font_size_override("font_size", 11)
+	tt_tr_row.add_child(tt_origin_lbl)
+
+	tt_role_lbl = Label.new()
+	tt_role_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_role_lbl.add_theme_font_size_override("font_size", 11)
+	tt_tr_row.add_child(tt_role_lbl)
 
 	tt_stats = Label.new()
 	tt_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -591,10 +602,18 @@ func _build_ui() -> void:
 	tt_ability_desc = Label.new()
 	tt_ability_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tt_ability_desc.autowrap_mode = TextServer.AUTOWRAP_WORD
-	tt_ability_desc.custom_minimum_size = Vector2(240, 0)
+	tt_ability_desc.custom_minimum_size = Vector2(252, 0)
 	tt_ability_desc.add_theme_font_size_override("font_size", 11)
 	tt_ability_desc.add_theme_color_override("font_color", Color("#e2e8f0"))
 	tt_vb.add_child(tt_ability_desc)
+
+	tt_star_bonus = Label.new()
+	tt_star_bonus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tt_star_bonus.autowrap_mode = TextServer.AUTOWRAP_WORD
+	tt_star_bonus.custom_minimum_size = Vector2(252, 0)
+	tt_star_bonus.add_theme_font_size_override("font_size", 10)
+	tt_star_bonus.add_theme_color_override("font_color", Color("#facc15"))
+	tt_vb.add_child(tt_star_bonus)
 
 
 # ================= ATUALIZAÇÃO DA HUD =================
@@ -779,12 +798,22 @@ func _refresh_inspector() -> void:
 	nm.add_theme_font_size_override("font_size", 14)
 	inspector_box.add_child(nm)
 
-	var tr := Label.new()
-	tr.text = "%s %s  •  %s %s" % [origin["icon"], origin["name"], role["icon"], role["name"]]
-	tr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tr.add_theme_font_size_override("font_size", 11)
-	tr.add_theme_color_override("font_color", Color("#94a3b8"))
-	inspector_box.add_child(tr)
+	var tr_row := HBoxContainer.new()
+	tr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	tr_row.add_theme_constant_override("separation", 10)
+	inspector_box.add_child(tr_row)
+
+	var o_lbl := Label.new()
+	o_lbl.text = "%s %s" % [origin["icon"], origin["name"]]
+	o_lbl.add_theme_font_size_override("font_size", 11)
+	o_lbl.add_theme_color_override("font_color", origin["color"])
+	tr_row.add_child(o_lbl)
+
+	var r_lbl := Label.new()
+	r_lbl.text = "%s %s" % [role["icon"], role["name"]]
+	r_lbl.add_theme_font_size_override("font_size", 11)
+	r_lbl.add_theme_color_override("font_color", role["color"])
+	tr_row.add_child(r_lbl)
 
 	var stats := Label.new()
 	stats.text = "HP: %d   |   ATK: %d\nVel.Atk: %.2f   |   Blind: %d\nAlcance: %d   |   Nitro: %d/%d" % [
@@ -796,7 +825,7 @@ func _refresh_inspector() -> void:
 	inspector_box.add_child(stats)
 
 	var ab_panel := PanelContainer.new()
-	ab_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#111927"), Color("#334155"), 8))
+	ab_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("#111927"), origin["color"].darkened(0.25), 8))
 	inspector_box.add_child(ab_panel)
 
 	var ab_vb := VBoxContainer.new()
@@ -806,7 +835,7 @@ func _refresh_inspector() -> void:
 	var ab_t := Label.new()
 	ab_t.text = "⚡ " + bp["ability_name"]
 	ab_t.add_theme_font_size_override("font_size", 12)
-	ab_t.add_theme_color_override("font_color", Color("#38bdf8"))
+	ab_t.add_theme_color_override("font_color", origin["color"])
 	ab_vb.add_child(ab_t)
 
 	var ab_d := Label.new()
@@ -815,6 +844,15 @@ func _refresh_inspector() -> void:
 	ab_d.add_theme_font_size_override("font_size", 11)
 	ab_d.add_theme_color_override("font_color", Color("#cbd5e1"))
 	ab_vb.add_child(ab_d)
+
+	var st_d_txt: String = bp.get("star_bonus_desc", "")
+	if st_d_txt != "":
+		var ab_st := Label.new()
+		ab_st.text = st_d_txt
+		ab_st.autowrap_mode = TextServer.AUTOWRAP_WORD
+		ab_st.add_theme_font_size_override("font_size", 10)
+		ab_st.add_theme_color_override("font_color", Color("#facc15"))
+		ab_vb.add_child(ab_st)
 
 	if u["owner"] == "player":
 		var sell_val: int = GameData.get_sell_value(bp["cost"], u["star"])
@@ -862,12 +900,14 @@ func _refresh_shop() -> void:
 			continue
 
 		var bp: Dictionary = engine.blueprints[bp_id]
+		var origin: Dictionary = engine.traits[bp["origin"]]
+		var role: Dictionary = engine.traits[bp["role"]]
 		var cost: int = bp["cost"]
 		var owned: int = engine.count_owned_copies(bp_id)
 		var border_col: Color = GameData.COST_COLORS[cost]
 		var can_buy: bool = engine.gold >= cost
 		var card_st := _make_panel_style(Color(0.08, 0.11, 0.17, 0.92), border_col, 9)
-		card_st.border_width_top = 2
+		card_st.border_width_top = 3
 		card_st.content_margin_left = 8
 		card_st.content_margin_right = 8
 		card_st.content_margin_top = 5
@@ -894,7 +934,7 @@ func _refresh_shop() -> void:
 		var prev_ref: CarPreview = prev
 		btn.mouse_entered.connect(func():
 			prev_ref.set_spinning(true)
-			var anchor_pos: Vector2 = card_ref.global_position + Vector2(card_ref.size.x * 0.5 - 130.0, -165.0)
+			var anchor_pos: Vector2 = card_ref.global_position + Vector2(card_ref.size.x * 0.5 - 135.0, -190.0)
 			_show_tooltip(bp_copy, 1, bp_copy["hp"], bp_copy["atk"], bp_copy["atk_speed"], bp_copy["range"], bp_copy["max_mana"], anchor_pos)
 		)
 		btn.mouse_exited.connect(func():
@@ -929,17 +969,22 @@ func _refresh_shop() -> void:
 
 		var bot := HBoxContainer.new()
 		bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bot.add_theme_constant_override("separation", 4)
 		vb.add_child(bot)
 
-		var origin: Dictionary = engine.traits[bp["origin"]]
-		var role: Dictionary = engine.traits[bp["role"]]
-		var tr_lbl := Label.new()
-		tr_lbl.text = "%s %s • %s" % [origin["icon"], origin["name"], role["name"]]
-		tr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tr_lbl.clip_text = true
-		tr_lbl.add_theme_font_size_override("font_size", 10)
-		tr_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
-		bot.add_child(tr_lbl)
+		var grp_lbl := Label.new()
+		grp_lbl.text = "%s%s" % [origin["icon"], origin["name"]]
+		grp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grp_lbl.clip_text = true
+		grp_lbl.add_theme_font_size_override("font_size", 10)
+		grp_lbl.add_theme_color_override("font_color", origin["color"])
+		bot.add_child(grp_lbl)
+
+		var cls_lbl := Label.new()
+		cls_lbl.text = "%s%s" % [role["icon"], role["name"]]
+		cls_lbl.add_theme_font_size_override("font_size", 10)
+		cls_lbl.add_theme_color_override("font_color", role["color"])
+		bot.add_child(cls_lbl)
 
 		if owned % 3 == 2:
 			var up := Label.new()
@@ -970,7 +1015,7 @@ func _on_unit_hovered(u: Variant, global_pos: Vector2) -> void:
 		u["atk_speed"],
 		u["range"],
 		u["max_mana"],
-		global_pos + Vector2(18, -110)
+		global_pos + Vector2(18, -125)
 	)
 
 
@@ -988,12 +1033,18 @@ func _show_tooltip(
 	var role: Dictionary = engine.traits[bp["role"]]
 
 	tt_name.text = "%s  %s  (%dg)" % [bp["name"], "★".repeat(star), bp["cost"]]
-	tt_traits.text = "%s %s   •   %s %s" % [origin["icon"], origin["name"], role["icon"], role["name"]]
+	tt_origin_lbl.text = "%s %s" % [origin["icon"], origin["name"]]
+	tt_origin_lbl.add_theme_color_override("font_color", origin["color"])
+	tt_role_lbl.text = "%s %s" % [role["icon"], role["name"]]
+	tt_role_lbl.add_theme_color_override("font_color", role["color"])
 	tt_stats.text = "HP: %d  |  ATK: %d  |  Vel: %.2f  |  Alc: %d  |  Nitro: %d" % [
 		int(hp_val), int(atk_val), as_val, rng_val, int(mana_val)
 	]
 	tt_ability_name.text = "⚡ " + bp["ability_name"]
+	tt_ability_name.add_theme_color_override("font_color", origin["color"])
 	tt_ability_desc.text = bp["ability_desc"]
+	tt_star_bonus.text = bp.get("star_bonus_desc", "")
+	tt_star_bonus.visible = tt_star_bonus.text != ""
 
 	hover_tooltip.visible = true
 	hover_tooltip.reset_size()

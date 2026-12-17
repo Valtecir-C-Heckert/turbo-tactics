@@ -155,6 +155,20 @@ func _create_unit(bp_id: String, owner: String, star: int, col: int, row: int, b
 		"jump_target": Vector2.ZERO,
 		"jump_damage": 0.0,
 		"damage_dealt": 0.0,
+		"rally_tier": -1,
+		"drift_tier": -1,
+		"classic_tier": -1,
+		"proto_tier": -1,
+		"tank_tier": -1,
+		"tactical_tier": -1,
+		"speedster_tier": -1,
+		"gunner_tier": -1,
+		"rally_triggered": false,
+		"v8_hits": 0,
+		"gunner_hits": 0,
+		"temp_dodge_timer": 0.0,
+		"temp_dodge_bonus": 0.0,
+		"reflect_pct": 0.0,
 	}
 	_reset_unit_to_base(u)
 	return u
@@ -193,6 +207,20 @@ func _reset_unit_to_base(u: Dictionary) -> void:
 	u["jump_height"] = 0.0
 	u["jump_timer"] = 0.0
 	u["damage_dealt"] = 0.0
+	u["rally_tier"] = -1
+	u["drift_tier"] = -1
+	u["classic_tier"] = -1
+	u["proto_tier"] = -1
+	u["tank_tier"] = -1
+	u["tactical_tier"] = -1
+	u["speedster_tier"] = -1
+	u["gunner_tier"] = -1
+	u["rally_triggered"] = false
+	u["v8_hits"] = 0
+	u["gunner_hits"] = 0
+	u["temp_dodge_timer"] = 0.0
+	u["temp_dodge_bonus"] = 0.0
+	u["reflect_pct"] = 0.0
 
 
 # ================= LOJA & ECONOMIA =================
@@ -641,47 +669,64 @@ func _apply_synergies(team: Array) -> void:
 	for u in team:
 		var bp: Dictionary = blueprints[u["blueprint_id"]]
 
+		# 🛡 BLINDADO: Blindagem para todo o time + Carapaça de Espinhos (reflete dano)
 		if tank_tier == 0:
 			u["armor"] += 30.0 if bp["role"] == "tank" else 15.0
+			if bp["role"] == "tank":
+				u["tank_tier"] = 0
+				u["reflect_pct"] = 0.22
 		elif tank_tier == 1:
 			u["armor"] += 70.0 if bp["role"] == "tank" else 35.0
+			if bp["role"] == "tank":
+				u["tank_tier"] = 1
+				u["reflect_pct"] = 0.45
 
+		# 🔧 SUCATEIROS: +HP e Overhaul de Sucata ao cair abaixo de 50% HP
 		var rally_t: int = active.get("rally", -1)
 		if bp["origin"] == "rally" and rally_t >= 0:
-			var bonus_hp: float = 260.0 if rally_t == 0 else 620.0
+			u["rally_tier"] = rally_t
+			var bonus_hp: float = 200.0 if rally_t == 0 else 480.0
 			u["max_hp"] += bonus_hp
 			u["hp"] += bonus_hp
-			u["armor"] += 20.0 if rally_t == 0 else 45.0
 
+		# 💨 DEMÔNIOS DRIFT: +Vel.Atk, +Esquiva e Contra-Drift ao esquivar
 		var drift_t: int = active.get("drift", -1)
 		if bp["origin"] == "drift" and drift_t >= 0:
+			u["drift_tier"] = drift_t
 			u["atk_speed"] *= 1.25 if drift_t == 0 else 1.55
-			u["dodge_chance"] += 0.15 if drift_t == 0 else 0.30
+			u["dodge_chance"] += 0.18 if drift_t == 0 else 0.35
 
+		# 🔥 FÚRIA V8: ATK crescente por golpe + Explosão V8 no 4º ataque
 		var classic_t: int = active.get("classic", -1)
 		if bp["origin"] == "classic" and classic_t >= 0:
-			u["atk"] += 22.0 if classic_t == 0 else 50.0
-			u["shield"] += 180.0 if classic_t == 0 else 420.0
+			u["classic_tier"] = classic_t
 
+		# ⚡ CYBER-PROTO: +Poder, +Nitro/s e Raio em Cadeia ao conjurar habilidade
 		var proto_t: int = active.get("proto", -1)
 		if bp["origin"] == "proto" and proto_t >= 0:
-			u["ability_power"] *= 1.30 if proto_t == 0 else 1.65
-			u["mana_regen"] += 7.0 if proto_t == 0 else 15.0
+			u["proto_tier"] = proto_t
+			u["ability_power"] *= 1.25 if proto_t == 0 else 1.55
+			u["mana_regen"] += 6.0 if proto_t == 0 else 14.0
 
+		# ⚙ TÁTICO: Nitro inicial + Escudo ao aliado mais ferido + (3) 35% recarga Nitro
 		var tac_t: int = active.get("tactical", -1)
 		if bp["role"] == "tactical" and tac_t >= 0:
+			u["tactical_tier"] = tac_t
 			u["mana"] = minf(u["max_mana"], u["mana"] + (25.0 if tac_t == 0 else 50.0))
-			u["ability_power"] *= 1.20 if tac_t == 0 else 1.45
 
+		# » VELOCISTA: Arrancada Turbo 6s + Caçada Turbo (abate renova + cura)
 		var spd_t: int = active.get("speedster", -1)
 		if bp["role"] == "speedster" and spd_t >= 0:
+			u["speedster_tier"] = spd_t
 			u["boost_timer"] = 6.0
 			u["boost_as"] = 0.35 if spd_t == 0 else 0.75
 			u["boost_ms"] = 0.35 if spd_t == 0 else 0.75
 
+		# ◎ ARTILHEIRO: Dano por distância + 3º tiro perfurante explosivo
 		var gun_t: int = active.get("gunner", -1)
 		if bp["role"] == "gunner" and gun_t >= 0:
-			u["gunner_bonus"] = 0.14 if gun_t == 0 else 0.28
+			u["gunner_tier"] = gun_t
+			u["gunner_bonus"] = 0.12 if gun_t == 0 else 0.25
 
 
 func toggle_combat_speed() -> void:
@@ -727,6 +772,10 @@ func tick(raw_dt: float) -> void:
 			u["spin_anim"] = maxf(0.0, u["spin_anim"] - sim_dt * 2.2)
 		if u["slow_timer"] > 0.0:
 			u["slow_timer"] = maxf(0.0, u["slow_timer"] - sim_dt)
+		if u["temp_dodge_timer"] > 0.0:
+			u["temp_dodge_timer"] = maxf(0.0, u["temp_dodge_timer"] - sim_dt)
+			if u["temp_dodge_timer"] <= 0.0:
+				u["temp_dodge_bonus"] = 0.0
 		if u["boost_timer"] > 0.0:
 			u["boost_timer"] = maxf(0.0, u["boost_timer"] - sim_dt)
 			if u["boost_timer"] <= 0.0:
@@ -837,11 +886,11 @@ func _find_nearest_enemy(u: Dictionary):
 	return best
 
 
-func _find_farthest_enemy(u: Dictionary):
+func _find_farthest_enemy(u: Dictionary, exclude_uid: String = ""):
 	var best = null
 	var best_d: float = -1.0
 	for other in combat_units:
-		if not other["alive"] or other["owner"] == u["owner"]:
+		if not other["alive"] or other["owner"] == u["owner"] or other["uid"] == exclude_uid:
 			continue
 		var d: float = u["pos"].distance_to(other["pos"])
 		if d > best_d:
@@ -852,12 +901,61 @@ func _find_farthest_enemy(u: Dictionary):
 
 func _perform_basic_attack(attacker: Dictionary, target: Dictionary, overtime_mult: float, dist_cells: float) -> void:
 	var bp: Dictionary = blueprints[attacker["blueprint_id"]]
+
+	# 🔥 FÚRIA V8: cada golpe aumenta ATK e o 4º golpe detona explosão flamejante em área!
+	var v8_t: int = attacker["classic_tier"]
+	var trigger_v8_blast: bool = false
+	if v8_t >= 0:
+		attacker["v8_hits"] += 1
+		attacker["atk"] += (6.0 if v8_t == 0 else 14.0)
+		if attacker["v8_hits"] % 4 == 0:
+			trigger_v8_blast = true
+
 	var gunner_mult: float = 1.0 + attacker["gunner_bonus"] * maxf(0.0, dist_cells - 1.0)
 	var dmg: float = roundf(attacker["atk"] * gunner_mult * overtime_mult)
 	attacker["mana"] = minf(attacker["max_mana"], attacker["mana"] + 12.0)
 	attacker["attack_anim"] = 1.0
 
-	if attacker["range"] <= 1:
+	# ◎ ARTILHEIRO (Calibre Pesado): a cada 3º ataque dispara projétil perfurante explosivo!
+	var gun_t: int = attacker["gunner_tier"]
+	var heavy_shot: bool = false
+	if gun_t >= 0:
+		attacker["gunner_hits"] += 1
+		if attacker["gunner_hits"] % 3 == 0:
+			heavy_shot = true
+
+	if heavy_shot:
+		var dir_h: Vector2 = (target["pos"] - attacker["pos"]).normalized()
+		var h_mult: float = 1.30 if gun_t == 0 else 1.85
+		projectiles.append({
+			"owner": attacker["owner"],
+			"source_uid": attacker["uid"],
+			"target_uid": "",
+			"pos": attacker["pos"] + dir_h * 18.0,
+			"vel": dir_h * 640.0,
+			"speed": 640.0,
+			"damage": roundf(dmg * h_mult),
+			"color": Color("#facc15"),
+			"radius": 9.0,
+			"style": "flame" if bp["origin"] == "classic" else "blade",
+			"piercing": true,
+			"hit_uids": [],
+			"splash_radius": 48.0,
+			"is_ability": false,
+			"life": 1.3,
+		})
+		_spawn_particles(attacker["pos"], Color("#facc15"), 10, 125.0)
+		floating_texts.append({
+			"pos": attacker["pos"] + Vector2(0, -24),
+			"vel": Vector2(0, -26),
+			"text": "CALIBRE!",
+			"color": Color("#facc15"),
+			"size": 10,
+			"life": 0.65,
+			"max_life": 0.65,
+		})
+		sfx_event.emit("rocket")
+	elif attacker["range"] <= 1:
 		_apply_damage(attacker, target, dmg, false)
 		_spawn_particles((attacker["pos"] + target["pos"]) * 0.5, Color("#facc15"), 6, 95.0)
 		sfx_event.emit("hit")
@@ -873,6 +971,7 @@ func _perform_basic_attack(attacker: Dictionary, target: Dictionary, overtime_mu
 			"damage": dmg,
 			"color": bp["primary"],
 			"radius": 4.5,
+			"style": "bolt",
 			"piercing": false,
 			"hit_uids": [],
 			"splash_radius": 0.0,
@@ -880,42 +979,69 @@ func _perform_basic_attack(attacker: Dictionary, target: Dictionary, overtime_mu
 			"life": 1.8,
 		})
 
+	if trigger_v8_blast and target["alive"]:
+		var blast_dmg: float = roundf(attacker["atk"] * (1.10 if v8_t == 0 else 1.80) * overtime_mult)
+		shockwaves.append({"pos": target["pos"], "radius": 10.0, "max_radius": 92.0, "color": Color("#f97316"), "alpha": 1.0, "width": 4.0})
+		_spawn_particles(target["pos"], Color("#f97316"), 16, 150.0)
+		_spawn_particles(target["pos"], Color("#fde047"), 8, 120.0)
+		floating_texts.append({
+			"pos": attacker["pos"] + Vector2(0, -26),
+			"vel": Vector2(0, -28),
+			"text": "FÚRIA V8!",
+			"color": Color("#f97316"),
+			"size": 11,
+			"life": 0.75,
+			"max_life": 0.75,
+		})
+		sfx_event.emit("explosion")
+		for foe in combat_units:
+			if foe["alive"] and foe["owner"] != attacker["owner"] and foe["pos"].distance_to(target["pos"]) <= 92.0:
+				_apply_damage(attacker, foe, blast_dmg, true)
+
 
 func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float) -> void:
 	var bp: Dictionary = blueprints[caster["blueprint_id"]]
 	var power: float = roundf(bp["ability_power"] * caster["ability_power"] * overtime_mult)
 	var ab_type: String = bp["ability_type"]
+	var star: int = caster["star"]
 	caster["cast_anim"] = 1.0
 	sfx_event.emit("ability")
-	camera_shake_requested.emit(0.24)
+	camera_shake_requested.emit(0.32 if star == 3 else 0.24)
 
+	var star_tag: String = " ★★★" if star == 3 else (" ★★" if star == 2 else "")
 	floating_texts.append({
 		"pos": caster["pos"] + Vector2(0, -28),
 		"vel": Vector2(0, -24),
-		"text": bp["ability_name"].to_upper(),
-		"color": bp["primary"],
-		"size": 10,
-		"life": 0.9,
-		"max_life": 0.9,
+		"text": bp["ability_name"].to_upper() + star_tag,
+		"color": Color("#facc15") if star == 3 else bp["primary"],
+		"size": 12 if star == 3 else 10,
+		"life": 0.95,
+		"max_life": 0.95,
 	})
 
 	match ab_type:
 		"pit_stop_heal":
-			# Kombi Oficina: cria zona de Pit-Stop na pista
+			# Kombi Oficina: 1★ zona 115 | 2★ zona 145 | 3★ zona 170 + Escudo em todos aliados!
+			var pit_r: float = 170.0 if star == 3 else (145.0 if star == 2 else 115.0)
 			hazards.append({
 				"type": "pit_stop",
 				"owner": caster["owner"],
 				"source_uid": caster["uid"],
 				"pos": caster["pos"],
-				"radius": 115.0,
-				"power": power / 8.0,
-				"life": 4.0,
+				"radius": pit_r,
+				"power": power / 7.5,
+				"life": 4.2,
 				"tick_cd": 0.0,
 			})
-			shockwaves.append({"pos": caster["pos"], "radius": 10.0, "max_radius": 115.0, "color": Color("#22c55e"), "alpha": 0.9, "width": 3.0})
+			shockwaves.append({"pos": caster["pos"], "radius": 10.0, "max_radius": pit_r, "color": Color("#22c55e"), "alpha": 0.95, "width": 3.5})
+			if star == 3:
+				for ally in combat_units:
+					if ally["alive"] and ally["owner"] == caster["owner"] and ally["pos"].distance_to(caster["pos"]) <= pit_r:
+						ally["shield"] += roundf(power * 0.65)
+						_spawn_particles(ally["pos"], Color("#84cc16"), 8, 90.0)
 
 		"backline_jump":
-			# Fusca Baja: salta direto para o inimigo mais distante!
+			# Fusca Baja: 1★ stun 1.2s | 2★ onda maior + stun 1.6s | 3★ aterrissa disparando 3 foguetes radiais!
 			var far = _find_farthest_enemy(caster)
 			if far == null:
 				far = target
@@ -926,201 +1052,291 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 			caster["jump_damage"] = power
 
 		"oil_slick":
-			# Opala SS: arremessa um barril de óleo 3D em arco que estoura no alvo formando poça iridescente!
-			var aim_dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
-			projectiles.append({
-				"owner": caster["owner"],
-				"source_uid": caster["uid"],
-				"target_uid": "",
-				"pos": caster["pos"],
-				"vel": aim_dir * 320.0,
-				"speed": 320.0,
-				"damage": 0.0,
-				"color": Color("#334155"),
-				"radius": 10.0,
-				"style": "oil_barrel",
-				"piercing": false,
-				"hit_uids": [],
-				"splash_radius": 0.0,
-				"is_ability": true,
-				"life": 1.0,
-				"is_arc": true,
-				"arc_start": caster["pos"],
-				"arc_target": target["pos"],
-				"arc_t": 0.0,
-				"arc_dur": 0.46,
-				"arc_height": 2.4,
-				"height": 0.0,
-				"oil_power": power / 5.0,
-				"oil_radius": 92.0,
-			})
-			_spawn_particles(caster["pos"], Color("#64748b"), 8, 95.0)
-
-		"gravel_cone":
-			# Lancer Evo: rajada de 5 pedras em cone
-			var base_ang: float = (target["pos"] - caster["pos"]).angle()
-			for i in range(-2, 3):
-				var ang: float = base_ang + i * 0.18
+			# Opala SS: 1★ 1 barril (r=92) | 2★ poça maior (r=118) | 3★ arremessa 2 barris!
+			# Sinergia Fúria V8: incendeia o óleo ao estourar!
+			var oil_r: float = 128.0 if star == 3 else (118.0 if star == 2 else 92.0)
+			var ignite: bool = caster["classic_tier"] >= 0
+			var targets_pos: Array[Vector2] = [target["pos"]]
+			if star == 3:
+				var far2 = _find_farthest_enemy(caster, target["uid"])
+				if far2 != null:
+					targets_pos.append(far2["pos"])
+				else:
+					targets_pos.append(target["pos"] + Vector2(65.0, -35.0))
+			for dst in targets_pos:
+				var aim_dir: Vector2 = (dst - caster["pos"]).normalized()
 				projectiles.append({
 					"owner": caster["owner"],
 					"source_uid": caster["uid"],
 					"target_uid": "",
 					"pos": caster["pos"],
-					"vel": Vector2.from_angle(ang) * 440.0,
-					"speed": 440.0,
-					"damage": roundf(power * 0.65),
-					"color": Color("#d6d3d1"),
-					"radius": 5.5,
-					"style": "gravel",
+					"vel": aim_dir * 320.0,
+					"speed": 320.0,
+					"damage": 0.0,
+					"color": Color("#334155"),
+					"radius": 10.0,
+					"style": "oil_barrel",
 					"piercing": false,
 					"hit_uids": [],
 					"splash_radius": 0.0,
 					"is_ability": true,
-					"life": 0.75,
+					"life": 1.0,
+					"is_arc": true,
+					"arc_start": caster["pos"],
+					"arc_target": dst,
+					"arc_t": 0.0,
+					"arc_dur": 0.46,
+					"arc_height": 2.4,
+					"height": 0.0,
+					"oil_power": power / 5.0,
+					"oil_radius": oil_r,
+					"ignite_oil": ignite,
 				})
-			_spawn_particles(caster["pos"], Color("#a8a29e"), 14, 140.0)
+			_spawn_particles(caster["pos"], Color("#64748b"), 10, 105.0)
+
+		"gravel_cone":
+			# Lancer Evo: 1★ 5 estilhaços | 2★ 7 estilhaços + lentidão | 3★ 9 estilhaços pesados em leque!
+			var base_ang: float = (target["pos"] - caster["pos"]).angle()
+			var half_n: int = 4 if star == 3 else (3 if star == 2 else 2)
+			var step_ang: float = 0.14 if star == 3 else 0.16
+			for i in range(-half_n, half_n + 1):
+				var ang: float = base_ang + float(i) * step_ang
+				projectiles.append({
+					"owner": caster["owner"],
+					"source_uid": caster["uid"],
+					"target_uid": "",
+					"pos": caster["pos"],
+					"vel": Vector2.from_angle(ang) * 460.0,
+					"speed": 460.0,
+					"damage": roundf(power * (0.70 if star == 3 else 0.62)),
+					"color": Color("#d6d3d1"),
+					"radius": 6.5 if star == 3 else 5.5,
+					"style": "gravel",
+					"piercing": false,
+					"hit_uids": [],
+					"splash_radius": 0.0,
+					"apply_slow": star >= 2,
+					"is_ability": true,
+					"life": 0.8,
+				})
+			_spawn_particles(caster["pos"], Color("#a8a29e"), 16, 145.0)
 
 		"tow_hook":
-			# Caminhão Guincho: arpão de ferro puxa suavemente o inimigo mais distante!
-			var far = _find_farthest_enemy(caster)
-			if far == null:
-				far = target
-			var pull_dir: Vector2 = (far["pos"] - caster["pos"]).normalized()
-			var dest: Vector2 = caster["pos"] + pull_dir * 46.0
-			hook_lines.append({"from": caster["pos"], "to": far["pos"], "alpha": 1.0})
-			far["pull_start"] = far["pos"]
-			far["pull_target"] = dest
-			far["pull_timer"] = 0.35
-			far["stun_timer"] = maxf(far["stun_timer"], 1.8)
-			_apply_damage(caster, far, power, true)
+			# Guincho Pesado: 1★ puxa 1 | 2★ ganha Escudo de sucata | 3★ dispara 2 arpões puxando 2 inimigos!
+			if star >= 2:
+				caster["shield"] += roundf(power * 1.05)
+			var first_far = _find_farthest_enemy(caster)
+			if first_far == null:
+				first_far = target
+			var hook_targets: Array = [first_far]
+			if star == 3:
+				var second_far = _find_farthest_enemy(caster, first_far["uid"])
+				if second_far != null:
+					hook_targets.append(second_far)
 			sfx_event.emit("harpoon")
-			shockwaves.append({"pos": dest, "radius": 8.0, "max_radius": 68.0, "color": Color("#facc15"), "alpha": 1.0, "width": 4.0})
-			_spawn_particles(far["pos"], Color("#facc15"), 18, 150.0)
+			for idx_h in range(hook_targets.size()):
+				var far = hook_targets[idx_h]
+				var pull_dir: Vector2 = (far["pos"] - caster["pos"]).normalized()
+				var side_off: Vector2 = Vector2(-pull_dir.y, pull_dir.x) * (float(idx_h) * 28.0)
+				var dest: Vector2 = caster["pos"] + pull_dir * 46.0 + side_off
+				hook_lines.append({"from": caster["pos"], "to": far["pos"], "alpha": 1.0})
+				far["pull_start"] = far["pos"]
+				far["pull_target"] = dest
+				far["pull_timer"] = 0.35
+				far["stun_timer"] = maxf(far["stun_timer"], 2.2 if star == 3 else 1.8)
+				_apply_damage(caster, far, power, true)
+				shockwaves.append({"pos": dest, "radius": 8.0, "max_radius": 72.0, "color": Color("#facc15"), "alpha": 1.0, "width": 4.0})
+				_spawn_particles(far["pos"], Color("#facc15"), 18, 150.0)
 
 		"fire_drift":
-			# Supra MK4: drift 360° incendiário deixando anel de fogo no asfalto
+			# Supra MK4: 1★ 1 anel | 2★ raio maior + 35% Esquiva (3s) | 3★ 2 anéis incendiários!
 			var dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
-			caster["pos"] += dir * 32.0
+			var start_p: Vector2 = caster["pos"]
+			caster["pos"] += dir * 34.0
 			caster["spin_anim"] = 1.0
 			sfx_event.emit("flamethrower")
+			if star >= 2:
+				caster["temp_dodge_timer"] = 3.0
+				caster["temp_dodge_bonus"] = 0.35
+			var fire_r: float = 118.0 if star == 3 else (106.0 if star == 2 else 85.0)
 			hazards.append({
 				"type": "fire",
 				"owner": caster["owner"],
 				"source_uid": caster["uid"],
 				"pos": target["pos"],
-				"radius": 85.0,
-				"power": power / 4.5,
+				"radius": fire_r,
+				"power": power / 4.2,
 				"life": 4.5,
 				"tick_cd": 0.0,
 			})
-			_apply_damage(caster, target, roundf(power * 0.6), true)
-			shockwaves.append({"pos": target["pos"], "radius": 10.0, "max_radius": 88.0, "color": Color("#f97316"), "alpha": 1.0, "width": 4.5})
-			_spawn_particles(target["pos"], Color("#f97316"), 20, 150.0)
+			if star == 3:
+				hazards.append({
+					"type": "fire",
+					"owner": caster["owner"],
+					"source_uid": caster["uid"],
+					"pos": start_p,
+					"radius": 95.0,
+					"power": power / 4.8,
+					"life": 4.5,
+					"tick_cd": 0.0,
+				})
+			_apply_damage(caster, target, roundf(power * 0.65), true)
+			shockwaves.append({"pos": target["pos"], "radius": 10.0, "max_radius": fire_r, "color": Color("#f97316"), "alpha": 1.0, "width": 4.5})
+			_spawn_particles(target["pos"], Color("#f97316"), 22, 155.0)
 
 		"flame_line":
-			# Camaro Dragster: empina (wheelie!) e dispara jato de fogo V8 perfurante
+			# Camaro Dragster: 1★ 1 jato | 2★ deixa poça de fogo no alvo | 3★ 3 jatos em leque!
 			caster["wheelie_anim"] = 1.0
 			sfx_event.emit("flamethrower")
-			var dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
-			projectiles.append({
-				"owner": caster["owner"],
-				"source_uid": caster["uid"],
-				"target_uid": "",
-				"pos": caster["pos"],
-				"vel": dir * 640.0,
-				"speed": 640.0,
-				"damage": power,
-				"color": Color("#f97316"),
-				"radius": 12.0,
-				"style": "flame",
-				"piercing": true,
-				"hit_uids": [],
-				"splash_radius": 0.0,
-				"is_ability": true,
-				"life": 1.4,
-			})
-			_spawn_particles(caster["pos"], Color("#fde047"), 14, 130.0)
+			var base_ang_f: float = (target["pos"] - caster["pos"]).angle()
+			var fan_angles: Array = [-0.24, 0.0, 0.24] if star == 3 else [0.0]
+			for fa in fan_angles:
+				var fdir: Vector2 = Vector2.from_angle(base_ang_f + float(fa))
+				projectiles.append({
+					"owner": caster["owner"],
+					"source_uid": caster["uid"],
+					"target_uid": "",
+					"pos": caster["pos"],
+					"vel": fdir * 650.0,
+					"speed": 650.0,
+					"damage": power,
+					"color": Color("#f97316"),
+					"radius": 15.0 if star >= 2 else 12.0,
+					"style": "flame",
+					"piercing": true,
+					"hit_uids": [],
+					"splash_radius": 0.0,
+					"is_ability": true,
+					"life": 1.4,
+				})
+			if star >= 2:
+				hazards.append({
+					"type": "fire",
+					"owner": caster["owner"],
+					"source_uid": caster["uid"],
+					"pos": target["pos"],
+					"radius": 82.0,
+					"power": power / 6.0,
+					"life": 3.5,
+					"tick_cd": 0.0,
+				})
+			_spawn_particles(caster["pos"], Color("#fde047"), 18, 140.0)
 
 		"emp_blink":
-			# DeLorean 88: domo 3D Fresnel elétrico expandindo + faíscas ciano nos inimigos atordoados!
+			# DeLorean 88: 1★ r=155 stun 1.6s | 2★ r=185 + drena 20 Nitro | 3★ duplo pulso gigante r=225 stun 2.4s!
 			sfx_event.emit("emp")
-			shockwaves.append({"pos": caster["pos"], "radius": 12.0, "max_radius": 155.0, "color": Color("#06b6d4"), "alpha": 1.0, "width": 5.0, "style": "emp_dome"})
-			_spawn_particles(caster["pos"], Color("#67e8f9"), 16, 155.0)
+			var emp_r: float = 225.0 if star == 3 else (185.0 if star == 2 else 155.0)
+			var stun_d: float = 2.4 if star == 3 else (1.8 if star == 2 else 1.6)
+			shockwaves.append({"pos": caster["pos"], "radius": 12.0, "max_radius": emp_r, "color": Color("#06b6d4"), "alpha": 1.0, "width": 5.0, "style": "emp_dome"})
+			if star == 3:
+				shockwaves.append({"pos": caster["pos"], "radius": 38.0, "max_radius": emp_r * 1.12, "color": Color("#a855f7"), "alpha": 0.95, "width": 5.0, "style": "emp_dome"})
+			_spawn_particles(caster["pos"], Color("#67e8f9"), 20, 165.0)
 			for foe in combat_units:
 				if not foe["alive"] or foe["owner"] == caster["owner"]:
 					continue
-				if foe["pos"].distance_to(caster["pos"]) <= 155.0:
-					_apply_damage(caster, foe, power, true)
-					foe["stun_timer"] = maxf(foe["stun_timer"], 1.6)
+				if foe["pos"].distance_to(caster["pos"]) <= emp_r:
+					_apply_damage(caster, foe, power * (1.25 if star == 3 else 1.0), true)
+					foe["stun_timer"] = maxf(foe["stun_timer"], stun_d)
+					if star >= 2:
+						foe["mana"] = maxf(0.0, foe["mana"] - 20.0)
 					_spawn_particles(foe["pos"], Color("#22d3ee"), 14, 135.0)
 					_spawn_particles(foe["pos"], Color("#e0f2fe"), 6, 95.0)
 
 		"smoke_boost":
-			# Skyline R34: cortina de fumaça acelerando aliados + rajada
+			# Skyline R34: 1★ 2 tiros | 2★ 3 tiros + aliados ganham Esquiva | 3★ 4 tiros + cortina gigante!
+			var smk_r: float = 185.0 if star == 3 else (150.0 if star == 2 else 120.0)
 			hazards.append({
 				"type": "smoke",
 				"owner": caster["owner"],
 				"source_uid": caster["uid"],
 				"pos": caster["pos"],
-				"radius": 120.0,
+				"radius": smk_r,
 				"power": 0.0,
-				"life": 3.5,
+				"life": 3.8,
 				"tick_cd": 0.0,
 			})
-			shockwaves.append({"pos": caster["pos"], "radius": 10.0, "max_radius": 125.0, "color": Color("#38bdf8"), "alpha": 0.9, "width": 3.5})
+			shockwaves.append({"pos": caster["pos"], "radius": 10.0, "max_radius": smk_r, "color": Color("#38bdf8"), "alpha": 0.9, "width": 3.5})
 			for ally in combat_units:
-				if ally["alive"] and ally["owner"] == caster["owner"] and ally["pos"].distance_to(caster["pos"]) <= 150.0:
-					ally["boost_timer"] = 4.0
-					ally["boost_as"] = maxf(ally["boost_as"], 0.5)
-			_apply_damage(caster, target, power, true)
+				if ally["alive"] and ally["owner"] == caster["owner"] and ally["pos"].distance_to(caster["pos"]) <= smk_r + 30.0:
+					ally["boost_timer"] = 4.2
+					ally["boost_as"] = maxf(ally["boost_as"], 0.65 if star == 3 else 0.50)
+					if star >= 2:
+						ally["temp_dodge_timer"] = 3.5
+						ally["temp_dodge_bonus"] = maxf(ally["temp_dodge_bonus"], 0.25)
+			var shots: int = 4 if star == 3 else (3 if star == 2 else 2)
+			var bdir: Vector2 = (target["pos"] - caster["pos"]).normalized()
+			for s_i in range(shots):
+				var spread_s: float = (float(s_i) - float(shots - 1) * 0.5) * 0.14
+				projectiles.append({
+					"owner": caster["owner"],
+					"source_uid": caster["uid"],
+					"target_uid": target["uid"],
+					"pos": caster["pos"] + Vector2.from_angle(bdir.angle() + spread_s) * 18.0,
+					"vel": Vector2.from_angle(bdir.angle() + spread_s) * 620.0,
+					"speed": 620.0,
+					"damage": roundf(power * (0.58 if star == 3 else 0.55)),
+					"color": Color("#f43f5e"),
+					"radius": 6.0,
+					"style": "bolt",
+					"piercing": false,
+					"hit_uids": [],
+					"splash_radius": 0.0,
+					"is_ability": true,
+					"life": 1.6,
+				})
 
 		"homing_missiles":
-			# Interceptor V12: salva de 3 foguetes teleguiados do pod de teto
+			# Interceptor V12: 1★ 3 foguetes | 2★ 4 foguetes | 3★ 6 foguetes teleguiados!
 			sfx_event.emit("rocket")
+			var m_count: int = 6 if star == 3 else (4 if star == 2 else 3)
 			var foes: Array = []
 			for f in combat_units:
 				if f["alive"] and f["owner"] != caster["owner"]:
 					foes.append(f)
-			for i in range(3):
+			for i in range(m_count):
 				var pick = foes[i % maxi(1, foes.size())] if not foes.is_empty() else target
-				var spread: float = (i - 1) * 0.35
+				var spread: float = (float(i) - float(m_count - 1) * 0.5) * 0.28
 				var ang: float = (pick["pos"] - caster["pos"]).angle() + spread
 				projectiles.append({
 					"owner": caster["owner"],
 					"source_uid": caster["uid"],
 					"target_uid": pick["uid"],
 					"pos": caster["pos"],
-					"vel": Vector2.from_angle(ang) * 390.0,
-					"speed": 390.0,
-					"damage": power,
+					"vel": Vector2.from_angle(ang) * 410.0,
+					"speed": 410.0,
+					"damage": roundf(power * (0.85 if star == 3 else 1.0)),
 					"color": Color("#ef4444"),
-					"radius": 7.5,
+					"radius": 8.0,
 					"style": "rocket",
 					"piercing": false,
 					"hit_uids": [],
-					"splash_radius": 65.0,
+					"splash_radius": 72.0 if star == 3 else 65.0,
 					"is_ability": true,
 					"life": 2.4,
 				})
 
 		"drs_barrage":
-			# F1 Monoposto: DRS +85% Vel Atk + 2 lâminas supersônicas elétricas
-			caster["boost_timer"] = 4.0
-			caster["boost_as"] = maxf(caster["boost_as"], 0.85)
+			# F1 Monoposto: 1★ 2 lâminas | 2★ 3 lâminas em leque | 3★ DRS máximo + 4 lâminas supersônicas!
+			caster["boost_timer"] = 4.5 if star == 3 else 4.0
+			caster["boost_as"] = maxf(caster["boost_as"], 1.25 if star == 3 else 0.85)
 			sfx_event.emit("emp")
-			var dir: Vector2 = (target["pos"] - caster["pos"]).normalized()
-			for offset_y in [-8.0, 8.0]:
-				var perp: Vector2 = Vector2(-dir.y, dir.x) * float(offset_y)
+			var base_ang_b: float = (target["pos"] - caster["pos"]).angle()
+			var b_count: int = 4 if star == 3 else (3 if star == 2 else 2)
+			for bi in range(b_count):
+				var frac: float = float(bi) - float(b_count - 1) * 0.5
+				var ang_b: float = base_ang_b + frac * (0.15 if b_count >= 3 else 0.0)
+				var bdir2: Vector2 = Vector2.from_angle(ang_b)
+				var perp: Vector2 = Vector2(-bdir2.y, bdir2.x) * (frac * 10.0)
 				projectiles.append({
 					"owner": caster["owner"],
 					"source_uid": caster["uid"],
 					"target_uid": "",
 					"pos": caster["pos"] + perp,
-					"vel": dir * 720.0,
-					"speed": 720.0,
-					"damage": roundf(power * 0.65),
+					"vel": bdir2 * 740.0,
+					"speed": 740.0,
+					"damage": roundf(power * (0.62 if star == 3 else 0.65)),
 					"color": Color("#06b6d4"),
-					"radius": 8.0,
+					"radius": 9.0,
 					"style": "blade",
 					"piercing": true,
 					"hit_uids": [],
@@ -1130,32 +1346,107 @@ func _cast_ability(caster: Dictionary, target: Dictionary, overtime_mult: float)
 				})
 
 		"vacuum_nova":
-			# Bugatti Hyper: escudo + puxão suave pela turbina de vácuo + domo elétrico Fresnel
-			caster["shield"] += power
+			# Bugatti Hyper: 1★ r=168 | 2★ r=210 | 3★ Vórtice Titânico r=280 + stun 2.0s!
+			var vac_r: float = 280.0 if star == 3 else (210.0 if star == 2 else 168.0)
+			var vac_stun: float = 2.0 if star == 3 else (1.4 if star == 2 else 1.0)
+			caster["shield"] += power * (1.25 if star >= 2 else 1.0)
 			sfx_event.emit("emp")
-			shockwaves.append({"pos": caster["pos"], "radius": 14.0, "max_radius": 168.0, "color": Color("#38bdf8"), "alpha": 1.0, "width": 4.5, "style": "vacuum_dome"})
-			_spawn_particles(caster["pos"], Color("#38bdf8"), 18, 160.0)
+			shockwaves.append({"pos": caster["pos"], "radius": 14.0, "max_radius": vac_r, "color": Color("#38bdf8"), "alpha": 1.0, "width": 4.5, "style": "vacuum_dome"})
+			_spawn_particles(caster["pos"], Color("#38bdf8"), 22, 175.0)
 			for foe in combat_units:
 				if not foe["alive"] or foe["owner"] == caster["owner"]:
 					continue
-				if foe["pos"].distance_to(caster["pos"]) <= 165.0:
+				if foe["pos"].distance_to(caster["pos"]) <= vac_r:
 					foe["pull_start"] = foe["pos"]
-					foe["pull_target"] = foe["pos"].lerp(caster["pos"], 0.50)
-					foe["pull_timer"] = 0.32
-					_apply_damage(caster, foe, roundf(power * 0.9), true)
-					foe["stun_timer"] = maxf(foe["stun_timer"], 1.0)
+					foe["pull_target"] = foe["pos"].lerp(caster["pos"], 0.60 if star == 3 else 0.50)
+					foe["pull_timer"] = 0.34
+					_apply_damage(caster, foe, roundf(power * 0.92), true)
+					foe["stun_timer"] = maxf(foe["stun_timer"], vac_stun)
 					_spawn_particles(foe["pos"], Color("#60a5fa"), 10, 120.0)
+
+	# ⚡ SINERGIA CYBER-PROTO: Raio em Cadeia ao conjurar habilidade (1 alvo / 3 alvos) + drena 20% blindagem!
+	var proto_t: int = caster["proto_tier"]
+	if proto_t >= 0:
+		var chain_max: int = 1 if proto_t == 0 else 3
+		var chain_dmg: float = roundf(power * (0.35 if proto_t == 0 else 0.55))
+		var hits: int = 0
+		for foe in combat_units:
+			if hits >= chain_max:
+				break
+			if foe["alive"] and foe["owner"] != caster["owner"]:
+				foe["armor"] = maxf(0.0, foe["armor"] * 0.80)
+				_apply_damage(caster, foe, chain_dmg, true)
+				shockwaves.append({"pos": foe["pos"], "radius": 6.0, "max_radius": 52.0, "color": Color("#06b6d4"), "alpha": 0.9, "width": 3.0})
+				_spawn_particles(foe["pos"], Color("#67e8f9"), 10, 130.0)
+				hits += 1
+		if hits > 0:
+			floating_texts.append({
+				"pos": caster["pos"] + Vector2(0, -40),
+				"vel": Vector2(0, -24),
+				"text": "RAIO x%d!" % hits,
+				"color": Color("#06b6d4"),
+				"size": 10,
+				"life": 0.7,
+				"max_life": 0.7,
+			})
+
+	# ⚙ SINERGIA TÁTICO: Escudo ao aliado com menos HP + (3 peças) recarrega 35% do Nitro!
+	var tac_t: int = caster["tactical_tier"]
+	if tac_t >= 0:
+		var weakest = null
+		var low_ratio: float = 2.0
+		for ally in combat_units:
+			if ally["alive"] and ally["owner"] == caster["owner"]:
+				var r_hp: float = ally["hp"] / maxf(1.0, ally["max_hp"])
+				if r_hp < low_ratio:
+					low_ratio = r_hp
+					weakest = ally
+		if weakest != null:
+			weakest["shield"] += 140.0 if tac_t == 0 else 300.0
+			_spawn_particles(weakest["pos"], Color("#a855f7"), 10, 95.0)
+		if tac_t >= 1:
+			caster["mana"] = minf(caster["max_mana"], caster["mana"] + caster["max_mana"] * 0.35)
 
 
 func _on_jump_landed(u: Dictionary) -> void:
-	shockwaves.append({"pos": u["pos"], "radius": 8.0, "max_radius": 85.0, "color": Color("#eab308"), "alpha": 1.0, "width": 3.5})
-	_spawn_particles(u["pos"], Color("#eab308"), 16, 130.0)
+	var star: int = u["star"]
+	var land_r: float = 130.0 if star == 3 else (110.0 if star == 2 else 85.0)
+	var stun_d: float = 1.8 if star == 3 else (1.6 if star == 2 else 1.2)
+	shockwaves.append({"pos": u["pos"], "radius": 8.0, "max_radius": land_r, "color": Color("#84cc16"), "alpha": 1.0, "width": 4.0})
+	_spawn_particles(u["pos"], Color("#eab308"), 18, 140.0)
 	for foe in combat_units:
 		if not foe["alive"] or foe["owner"] == u["owner"]:
 			continue
-		if foe["pos"].distance_to(u["pos"]) <= 85.0:
+		if foe["pos"].distance_to(u["pos"]) <= land_r:
 			_apply_damage(u, foe, u["jump_damage"], true)
-			foe["stun_timer"] = maxf(foe["stun_timer"], 1.2)
+			foe["stun_timer"] = maxf(foe["stun_timer"], stun_d)
+	# 3★ Fusca Baja: dispara 3 foguetes radiais ao aterrissar!
+	if star == 3:
+		sfx_event.emit("rocket")
+		var foes: Array = []
+		for f in combat_units:
+			if f["alive"] and f["owner"] != u["owner"]:
+				foes.append(f)
+		for k in range(3):
+			var ang: float = float(k) * (TAU / 3.0)
+			var tgt_uid: String = foes[k % foes.size()]["uid"] if not foes.is_empty() else ""
+			projectiles.append({
+				"owner": u["owner"],
+				"source_uid": u["uid"],
+				"target_uid": tgt_uid,
+				"pos": u["pos"],
+				"vel": Vector2.from_angle(ang) * 390.0,
+				"speed": 390.0,
+				"damage": roundf(u["jump_damage"] * 0.55),
+				"color": Color("#84cc16"),
+				"radius": 7.5,
+				"style": "rocket",
+				"piercing": false,
+				"hit_uids": [],
+				"splash_radius": 52.0,
+				"is_ability": true,
+				"life": 1.8,
+			})
 
 
 func _update_hazards(dt: float) -> void:
@@ -1183,7 +1474,7 @@ func _update_hazards(dt: float) -> void:
 				u["mana"] = minf(u["max_mana"], u["mana"] + 4.5)
 				_spawn_particles(u["pos"], Color("#4ade80"), 3, 45.0)
 			elif hz["type"] == "oil" and u["owner"] != hz["owner"]:
-				u["slow_timer"] = 0.8
+				u["slow_timer"] = 0.95
 				_apply_damage(src, u, hz["power"] * 0.5, true)
 			elif hz["type"] == "fire" and u["owner"] != hz["owner"]:
 				_apply_damage(src, u, hz["power"] * 0.55, true)
@@ -1201,21 +1492,35 @@ func _update_projectiles(dt: float) -> void:
 			p["height"] = sin(p["arc_t"] * PI) * p["arc_height"]
 			if p["arc_t"] >= 1.0:
 				var dest: Vector2 = p["arc_target"]
+				var r_oil: float = p.get("oil_radius", 92.0)
 				hazards.append({
 					"type": "oil",
 					"owner": p["owner"],
 					"source_uid": p["source_uid"],
 					"pos": dest,
-					"radius": p.get("oil_radius", 92.0),
+					"radius": r_oil,
 					"power": p.get("oil_power", 20.0),
 					"life": 5.0,
 					"tick_cd": 0.0,
 				})
-				shockwaves.append({"pos": dest, "radius": 10.0, "max_radius": p.get("oil_radius", 92.0), "color": Color("#2dd4bf"), "alpha": 0.85, "width": 3.0})
+				# Sinergia Fúria V8: incendeia o óleo formando fogo vivo junto da poça!
+				if p.get("ignite_oil", false):
+					hazards.append({
+						"type": "fire",
+						"owner": p["owner"],
+						"source_uid": p["source_uid"],
+						"pos": dest,
+						"radius": r_oil * 0.85,
+						"power": p.get("oil_power", 20.0) * 0.9,
+						"life": 4.0,
+						"tick_cd": 0.0,
+					})
+					_spawn_particles(dest, Color("#f97316"), 16, 135.0)
+				shockwaves.append({"pos": dest, "radius": 10.0, "max_radius": r_oil, "color": Color("#f97316") if p.get("ignite_oil", false) else Color("#2dd4bf"), "alpha": 0.85, "width": 3.0})
 				_spawn_particles(dest, Color("#1e293b"), 18, 125.0)
 				_spawn_particles(dest, Color("#7c3aed"), 8, 95.0)
-				sfx_event.emit("hit")
-				camera_shake_requested.emit(0.18)
+				sfx_event.emit("explosion" if p.get("ignite_oil", false) else "hit")
+				camera_shake_requested.emit(0.20)
 				projectiles.remove_at(i)
 			continue
 
@@ -1241,9 +1546,11 @@ func _update_projectiles(dt: float) -> void:
 			if foe["pos"].distance_to(p["pos"]) <= 20.0 + p["radius"]:
 				p["hit_uids"].append(foe["uid"])
 				_apply_damage(src, foe, p["damage"], p["is_ability"])
+				if p.get("apply_slow", false):
+					foe["slow_timer"] = maxf(foe["slow_timer"], 1.5)
 				_spawn_particles(p["pos"], p["color"], 10 if p["is_ability"] else 5, 100.0)
 				if p["splash_radius"] > 0.0:
-					# Explosão em camadas para mísseis/foguetes
+					# Explosão em camadas para mísseis/foguetes e tiro Calibre Pesado
 					shockwaves.append({"pos": foe["pos"], "radius": 8.0, "max_radius": p["splash_radius"], "color": Color("#f97316"), "alpha": 0.95, "width": 3.5})
 					_spawn_particles(foe["pos"], Color("#fde047"), 10, 140.0)
 					_spawn_particles(foe["pos"], Color("#1e293b"), 10, 85.0)
@@ -1268,10 +1575,11 @@ func _find_combat_unit(uid: String):
 	return null
 
 
-func _apply_damage(attacker, target: Dictionary, raw_dmg: float, is_ability: bool) -> void:
+func _apply_damage(attacker, target: Dictionary, raw_dmg: float, is_ability: bool, is_reflect: bool = false) -> void:
 	if not target["alive"]:
 		return
-	if not is_ability and target["dodge_chance"] > 0.0 and randf() < target["dodge_chance"]:
+	var total_dodge: float = clampf(target["dodge_chance"] + target["temp_dodge_bonus"], 0.0, 0.75)
+	if not is_ability and not is_reflect and total_dodge > 0.0 and randf() < total_dodge:
 		floating_texts.append({
 			"pos": target["pos"] + Vector2(0, -18),
 			"vel": Vector2(0, -28),
@@ -1281,6 +1589,21 @@ func _apply_damage(attacker, target: Dictionary, raw_dmg: float, is_ability: boo
 			"life": 0.65,
 			"max_life": 0.65,
 		})
+		# 💨 SINERGIA DEMÔNIOS DRIFT: contra-ataque crítico imediato ao esquivar!
+		var d_tier: int = target["drift_tier"]
+		if d_tier >= 0 and attacker != null and attacker["alive"]:
+			var counter_dmg: float = roundf(target["atk"] * (1.35 if d_tier == 0 else 1.85))
+			_spawn_particles(attacker["pos"], Color("#f43f5e"), 12, 130.0)
+			floating_texts.append({
+				"pos": target["pos"] + Vector2(0, -32),
+				"vel": Vector2(0, -26),
+				"text": "CONTRA-DRIFT!",
+				"color": Color("#fb7185"),
+				"size": 10,
+				"life": 0.7,
+				"max_life": 0.7,
+			})
+			_apply_damage(target, attacker, counter_dmg, true, true)
 		return
 
 	var armor_factor: float = 100.0 / (100.0 + maxf(0.0, target["armor"]))
@@ -1302,11 +1625,42 @@ func _apply_damage(attacker, target: Dictionary, raw_dmg: float, is_ability: boo
 		"pos": target["pos"] + Vector2(randf_range(-10, 10), -14),
 		"vel": Vector2(0, -32),
 		"text": str(int(dmg)),
-		"color": Color("#fde047") if is_ability else Color.WHITE,
+		"color": Color("#60a5fa") if is_reflect else (Color("#fde047") if is_ability else Color.WHITE),
 		"size": 12 if is_ability else 10,
 		"life": 0.6,
 		"max_life": 0.6,
 	})
+
+	# 🛡 SINERGIA BLINDADO (Carapaça de Espinhos): reflete parte do dano ao atacante!
+	if not is_reflect and target["reflect_pct"] > 0.0 and attacker != null and attacker["alive"] and attacker["uid"] != target["uid"]:
+		var refl_dmg: float = roundf(raw_dmg * target["reflect_pct"])
+		if refl_dmg >= 6.0:
+			_spawn_particles(attacker["pos"], Color("#60a5fa"), 6, 90.0)
+			_apply_damage(target, attacker, refl_dmg, false, true)
+
+	# 🔧 SINERGIA SUCATEIROS (Overhaul de Sucata): ao cair abaixo de 50% HP (1x), repara + ganha blindagem!
+	if target["hp"] > 0.0 and target["rally_tier"] >= 0 and not target["rally_triggered"] and target["hp"] < target["max_hp"] * 0.5:
+		target["rally_triggered"] = true
+		var rt: int = target["rally_tier"]
+		var heal_amt: float = roundf(target["max_hp"] * (0.22 if rt == 0 else 0.40))
+		target["hp"] = minf(target["max_hp"], target["hp"] + heal_amt)
+		target["armor"] += 25.0 if rt == 0 else 55.0
+		shockwaves.append({"pos": target["pos"], "radius": 8.0, "max_radius": 115.0 if rt >= 1 else 78.0, "color": Color("#84cc16"), "alpha": 0.95, "width": 3.5})
+		_spawn_particles(target["pos"], Color("#84cc16"), 16, 120.0)
+		floating_texts.append({
+			"pos": target["pos"] + Vector2(0, -28),
+			"vel": Vector2(0, -26),
+			"text": "OVERHAUL +%d" % int(heal_amt),
+			"color": Color("#84cc16"),
+			"size": 11,
+			"life": 0.85,
+			"max_life": 0.85,
+		})
+		if rt >= 1:
+			for ally in combat_units:
+				if ally["alive"] and ally["owner"] == target["owner"] and ally["uid"] != target["uid"] and ally["pos"].distance_to(target["pos"]) <= 135.0:
+					ally["hp"] = minf(ally["max_hp"], ally["hp"] + roundf(ally["max_hp"] * 0.18))
+					_spawn_particles(ally["pos"], Color("#84cc16"), 8, 80.0)
 
 	if target["hp"] <= 0.0:
 		target["alive"] = false
@@ -1318,6 +1672,24 @@ func _apply_damage(attacker, target: Dictionary, raw_dmg: float, is_ability: boo
 		scorch_marks.append({"pos": target["pos"], "radius": 34.0, "alpha": 0.78})
 		sfx_event.emit("explosion")
 		camera_shake_requested.emit(0.42)
+		# » SINERGIA VELOCISTA (Caçada Turbo): abate renova Turbo por +4s e cura o Velocista!
+		if attacker != null and attacker["alive"] and attacker["speedster_tier"] >= 0:
+			var st: int = attacker["speedster_tier"]
+			attacker["boost_timer"] = maxf(attacker["boost_timer"], 4.0)
+			attacker["boost_as"] = maxf(attacker["boost_as"], 0.35 if st == 0 else 0.75)
+			attacker["boost_ms"] = maxf(attacker["boost_ms"], 0.35 if st == 0 else 0.75)
+			var s_heal: float = roundf(attacker["max_hp"] * (0.15 if st == 0 else 0.30))
+			attacker["hp"] = minf(attacker["max_hp"], attacker["hp"] + s_heal)
+			_spawn_particles(attacker["pos"], Color("#10b981"), 12, 115.0)
+			floating_texts.append({
+				"pos": attacker["pos"] + Vector2(0, -28),
+				"vel": Vector2(0, -26),
+				"text": "TURBO RESET!",
+				"color": Color("#10b981"),
+				"size": 11,
+				"life": 0.8,
+				"max_life": 0.8,
+			})
 		if target["owner"] == "enemy":
 			crowd_cheer.emit(0.85)
 
